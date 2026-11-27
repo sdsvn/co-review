@@ -82,10 +82,12 @@ class CoReviewConnection {
 	client: McpClient | undefined;
 	listening = false;
 	private stopped = false;
+	private root: string | undefined;
 
 	constructor(private readonly clientName: string) {}
 
 	async connect(root: string): Promise<void> {
+		this.root = root;
 		if (this.client) {
 			return;
 		}
@@ -109,7 +111,21 @@ class CoReviewConnection {
 		if (!this.client) {
 			throw new Error("Not connected to Co-Review. Call co_review_start first.");
 		}
-		const result = await this.client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs, signal });
+		let result;
+		try {
+			result = await this.client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs, signal });
+		} catch (e) {
+			// The app quit (window closed, crash, update): its port is gone. Restart it and retry once, so a
+			// closed window never strands the session with ECONNREFUSED.
+			if (!this.root || !/ECONNREFUSED|fetch failed|terminated|ECONNRESET/.test(e instanceof Error ? `${e.message} ${String(e.cause)}` : String(e))) {
+				throw e;
+			}
+			const dead = this.client;
+			this.client = undefined;
+			await dead.close().catch(() => undefined);
+			await this.connect(this.root);
+			result = await this.client!.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs, signal });
+		}
 		const text = (result.content as { type: string; text?: string }[]).map(c => c.text ?? "").join("");
 		if (result.isError) {
 			throw new Error(text);
