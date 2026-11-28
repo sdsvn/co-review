@@ -50,7 +50,7 @@ export function splitLocation(label: string): { name: string; dir: string } {
     return { name: [name, ...rest].join(' · '), dir };
 }
 
-/** The finding to start with: the most severe one still to triage, else the most severe open one. */
+/** The finding to start with: the most severe one still new, else the most severe open one. */
 export function firstFinding(review: Review): ReviewThread | undefined {
     const order = (list: ReviewThread[]) => [...list].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || a.number - b.number)[0];
     return order(review.threads.filter(t => t.status === 'proposed')) ?? order(review.threads.filter(t => t.status === 'open'));

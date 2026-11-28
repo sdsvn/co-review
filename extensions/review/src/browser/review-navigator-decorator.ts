@@ -59,7 +59,7 @@ export class ReviewNavigatorDecorator implements TreeDecorator {
         const threads = new Map<string, number>();
         const folders = new Map<string, number>();
         for (const thread of review.threads) {
-            // As the panel's Open tab counts them: neither proposed findings nor out-of-scope comments.
+            // As the panel's Open tab counts them: neither new findings nor out-of-scope comments.
             if (thread.status === 'open' && !isOutOfScope(thread) && thread.location.uri && thread.location.kind !== 'repository') {
                 // A comment on a line of the diff counts on the file it is about, not the patch.
                 const file = this.reviews.patchFile(thread.location)?.path ?? this.reviews.relativePath(thread.location.uri);

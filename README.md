@@ -104,7 +104,7 @@ goes to the agent you choose, and to GitHub only when you post a review there.
 ## Connect your agent
 
 Every integration launches Co-Review through the `co-review` command, so install it first. Inside Co-Review,
-**Connect an Agent** in the Review panel sets up any of the harnesses below for you.
+**Set up your own agent** in the Review panel sets up any of the harnesses below for you.
 
 ### Claude Code
 
@@ -146,7 +146,7 @@ Codex, Cursor, VS Code, Gemini CLI, Zed, OpenCode, Goose and any other MCP clien
 
 ### Or let Co-Review launch the agent
 
-For quick questions while you review, **⋯ → Connect agent…** in the Review panel starts an ACP agent (Claude Code,
+For quick questions while you review, **⋯ → Run an agent here…** in the Review panel starts an ACP agent (Claude Code,
 Codex, Gemini, OpenCode, Goose, Pi or Oh My Pi) with the model you pick. Then select code → **Ask Agent**
 (`Cmd+Alt+A`). See [Agents](docs/agents.md) for when to use which.
 
@@ -167,7 +167,7 @@ current file, a branch against its base, or a commit. Or right-click files or fo
 | The repository | **⋯** in the Review panel → **Comment on the repository** |
 
 Once an agent is connected, asking it is the default (**Ask Agent**); **Comment** is the deliberate choice for feedback that goes with your verdict. Reply, resolve and collapse threads inline; the
-panel lists them by file (**Open / Proposed / Resolved / All**), and **⋯** has the rest.
+panel lists them by file (**New / Open / Resolved / All**; New holds the agent's findings you have not judged yet), and **⋯** has the rest.
 
 - **Whole repository:** the panel's **Coverage** shows what you've viewed, overall and per area. **Overview** says
   where to start, and **Findings** opens every finding and comment as one page. `/co-review:understand` (or

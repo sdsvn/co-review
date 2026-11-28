@@ -56,7 +56,7 @@ If you download the `.dmg` yourself instead, open the app with right-click then 
 ## Windows
 
 1. Download `Co-Review-win-x64.exe` from the [latest release](https://github.com/sdsvn/co-review/releases/latest).
-2. Set up your agent with **Review: Add Co-Review to an Agent Harness (MCP)...** inside the app.
+2. Set up your agent with **Review: Use Your Own Agent (MCP)...** inside the app.
 
 ## From source (any OS)
 

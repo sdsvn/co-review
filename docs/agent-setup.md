@@ -32,8 +32,8 @@ Co-Review is built for Claude Code. The Co-Review plugin brings everything in on
 /plugin install co-review@co-review
 ```
 
-**Option 2: let Co-Review do it.** In Co-Review, open the Review panel and click **Connect an Agent** (or run
-**Review: Add Co-Review to an Agent Harness (MCP)…** from the command palette). Pick **Claude Code: plugin** and
+**Option 2: let Co-Review do it.** In Co-Review, open the Review panel and click **Set up your own agent** (or run
+**Review: Use Your Own Agent (MCP)…** from the command palette). Pick **Claude Code: plugin** and
 confirm. Co-Review runs the same two steps with the `claude` command line.
 
 Either way, restart Claude Code afterwards so it loads the plugin.
@@ -93,7 +93,7 @@ For a team, commit it to the project's `.mcp.json`:
 
 ### Claude Code inside Co-Review
 
-Claude Code can also be the agent Co-Review launches for a question (ACP): **⋯ → Connect agent… → Claude Code** in
+Claude Code can also be the agent Co-Review launches for a question (ACP): **⋯ → Run an agent here… → Claude Code** in
 the Review panel, then select code → **Ask Agent**. The answer streams into the thread. See
 [agents.md](agents.md) for when to use which.
 
@@ -115,8 +115,8 @@ co-review setup omp
 This runs `pi install` or `omp install` with the package's path inside your Co-Review app. Local packages are
 linked, so they update when Co-Review does. Then start a new session.
 
-**Or let Co-Review do it:** open the Review panel and click **Connect an Agent** (or run **Review: Add Co-Review to an
-Agent Harness (MCP)…** from the command palette, `Cmd/Ctrl+Shift+P`). Pick **Pi: package** or **Oh My Pi: package**.
+**Or let Co-Review do it:** open the Review panel and click **Set up your own agent** (or run **Review: Use Your Own
+Agent (MCP)…** from the command palette, `Cmd/Ctrl+Shift+P`). Pick **Pi: package** or **Oh My Pi: package**.
 
 From a clone of the repository: `pi install ./integrations/pi` or `omp install ./integrations/omp`. To try omp
 for one session without installing, run `omp -e ./integrations/omp`.
@@ -145,7 +145,7 @@ How omp differs from Pi:
   To keep answering while the main session works on something else, spawn a task subagent that loops `co_review_wait`
   and `co_review_reply`; tell it to reply briefly and quickly.
 
-Co-Review can also launch either one as the agent for a question (ACP): **⋯ → Connect agent… → Pi** or
+Co-Review can also launch either one as the agent for a question (ACP): **⋯ → Run an agent here… → Pi** or
 **Oh My Pi**. See [agents.md](agents.md).
 
 **How the packages are built:** [`integrations/shared/co-review.ts`](../integrations/shared/co-review.ts) holds the
@@ -177,7 +177,7 @@ repository.
 > absolute path instead, for example `/usr/local/bin/co-review` or `~/.local/bin/co-review` (`which co-review`
 > shows it).
 >
-> Or let Co-Review write the config: **Connect an Agent** in the Review panel, then pick the harness. It merges JSON
+> Or let Co-Review write the config: **Set up your own agent** in the Review panel, then pick the harness. It merges JSON
 > configs (keeping a backup), appends to TOML ones, and copies the snippet to paste where a config can't be edited
 > safely (Zed, Goose).
 

@@ -11,16 +11,25 @@ import { confirmGitHubPost } from './github-preview';
 import { ReviewManager } from './review-manager';
 import { ReviewCommands } from './review-commands';
 import { ReviewNavigator } from './review-navigator';
-import { DraftEditor, FolderMarks, marksOf, ThreadView } from './review-components';
+import { DraftEditor, FolderMarks, marksOf, pressable, ThreadView } from './review-components';
 import { agentActivity, agentStatus, ago, severityRank } from './review-insights';
 
 type Filter = 'open' | 'proposed' | 'resolved' | 'all' | 'out-of-scope' | 'files';
 
 /** The panel's single-key shortcuts, for the sheet `?` shows. */
 const SHORTCUTS: [string, string][] = [
-    ['J / ↓', 'Next card'], ['K / ↑', 'Previous card'], ['Enter', 'Open its code'], ['A', 'Keep the finding (it becomes open)'],
+    ['J / ↓', 'Next card'], ['K / ↑', 'Previous card'], ['Enter', 'Open its code'], ['A', 'Accept the finding (it becomes open)'],
     ['D', 'Dismiss the finding'], ['X', 'Resolve or reopen the thread'], ['R', 'Reply'], ['V', 'Mark its file viewed'],
     ['N', 'Next unviewed file'], ['S', 'Submit review…'], ['?', 'This sheet']
+];
+
+/** What a reviewer can have their agent do, as the empty panel offers it: the Claude Code and the Pi command. */
+const JOBS: { title: string; what: string; claude: string; pi: string }[] = [
+    { title: 'Understand this repository', what: 'A guide to what it does and how it fits together. No findings.', claude: '/co-review:understand', pi: '/co-review-understand' },
+    { title: 'Audit it for problems', what: 'An overview and findings by area, for you to accept or dismiss.', claude: '/co-review:audit', pi: '/co-review-audit' },
+    { title: 'Review a change', what: 'The diff as a pull-request page, with the agent as co-reviewer.', claude: '/co-review:review', pi: '/co-review-change' },
+    { title: "Review someone's pull request", what: 'The agent takes the first pass; you decide what goes to GitHub.', claude: '/co-review:pr <number>', pi: '/co-review-pr <number>' },
+    { title: 'Review a design first', what: 'A plan with diagrams, revised from your comments before any code.', claude: '/co-review:design <task>', pi: '/co-review-design <task>' }
 ];
 
 /** Review overview: drafts and every thread of the active review, grouped by location. */
@@ -35,7 +44,7 @@ export class ReviewWidget extends ReactWidget {
     @inject(CommandService) protected readonly commands: CommandService;
 
     protected filter: Filter = 'open';
-    /** Until the reviewer picks a filter, a review with only proposed findings (an agent's first pass) shows those. */
+    /** Until the reviewer picks a filter, a review with only new findings (an agent's first pass) shows those. */
     protected filterChosen = false;
     /** Threads grouped by file (default) or by area: their first label, e.g. the part of the repository a finding is about. */
     protected grouping: 'file' | 'area' = 'file';
@@ -48,6 +57,10 @@ export class ReviewWidget extends ReactWidget {
     protected visible: string[] = [];
     protected submitOpen = false;
     protected sheetOpen = false;
+    /** The job whose command was just copied, for a moment of "Copied" feedback. */
+    protected copied: string | undefined;
+    /** The last copy attempt failed, so the panel says to select the command instead. */
+    protected copyFailed = false;
     /** Bumped by R: the selected card's reply box takes the keyboard. */
     protected replySignal = 0;
     /** Folders of the Files tab the reviewer folded. */
@@ -126,6 +139,23 @@ export class ReviewWidget extends ReactWidget {
         if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, [contenteditable="true"]')) {
             return;
         }
+        // Enter and Space press the focused button, link or tab; they are not the panel's shortcuts there.
+        if ((e.key === 'Enter' || e.key === ' ') && target !== this.node && target.closest('button, a, [role="button"], [role="tab"], [role="radio"]')) {
+            return;
+        }
+        // Arrow keys belong to the tab row and the verdict choice while they have focus.
+        if (e.key.startsWith('Arrow') && target.closest('[role="tablist"], [role="radiogroup"]')) {
+            return;
+        }
+        // The shortcut sheet is modal: nothing behind it changes while it is open.
+        if (this.sheetOpen) {
+            if (e.key === 'Escape' || e.key === '?') {
+                e.preventDefault();
+                e.stopPropagation();
+                this.closeSheet();
+            }
+            return;
+        }
         const review = this.reviews.activeReview;
         const thread = review?.threads.find(t => t.id === this.selectedThreadId);
         const move = (by: number) => {
@@ -145,8 +175,7 @@ export class ReviewWidget extends ReactWidget {
         switch (key) {
             case 'j': case 'ArrowDown': handled(); return move(1);
             case 'k': case 'ArrowUp': handled(); return move(-1);
-            case '?': handled(); this.sheetOpen = !this.sheetOpen; this.update(); return;
-            case 'Escape': if (this.sheetOpen) { handled(); this.sheetOpen = false; this.update(); } return;
+            case '?': handled(); this.openSheet(); return;
             case 'n': handled(); this.navigator.openNextUnviewed(); return;
             case 's': if (review && review.purpose !== 'explain') { handled(); this.submitOpen = true; this.update(); } return;
         }
@@ -170,6 +199,30 @@ export class ReviewWidget extends ReactWidget {
         }
     }
 
+    protected openSheet(): void {
+        this.sheetOpen = true;
+        this.update();
+        requestAnimationFrame(() => document.getElementById('co-review-sheet')?.focus());
+    }
+
+    protected closeSheet(): void {
+        this.sheetOpen = false;
+        this.update();
+        this.node.focus();
+    }
+
+    /** The sheet says it is modal, so Tab cycles inside it instead of reaching the panel behind it. */
+    protected trapTab(e: React.KeyboardEvent): void {
+        if (e.key !== 'Tab') {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const card = e.currentTarget as HTMLElement;
+        const first = card.querySelector<HTMLElement>('[role="button"], button, a[href]');
+        (first ?? card).focus();
+    }
+
     /** The file a thread is on, as a URI the reviewer can mark viewed. */
     protected fileOf(location: CodeLocation): string | undefined {
         const file = this.reviews.patchFile(location);
@@ -185,9 +238,13 @@ export class ReviewWidget extends ReactWidget {
         return <div className='co-review-root'>
             {this.renderHeader(review)}
             {review ? this.renderReview(review) : this.renderEmpty()}
-            {this.sheetOpen && <div className='co-review-sheet' onClick={() => { this.sheetOpen = false; this.update(); }}>
-                <div className='co-review-sheet-card'>
-                    <div className='co-review-sheet-title'>Keyboard, in this panel</div>
+            {this.sheetOpen && <div className='co-review-sheet' onClick={() => this.closeSheet()}>
+                <div className='co-review-sheet-card' id='co-review-sheet' role='dialog' aria-modal='true' aria-labelledby='co-review-sheet-title' tabIndex={-1}
+                    onClick={e => e.stopPropagation()} onKeyDown={e => this.trapTab(e)}>
+                    <div className='co-review-sheet-head'>
+                        <div className='co-review-sheet-title' id='co-review-sheet-title'>Keyboard, in this panel</div>
+                        <span className={`${codicon('close')} action-label`} title='Close (Esc)' {...pressable(() => this.closeSheet(), 'Close')} />
+                    </div>
                     {SHORTCUTS.map(([k, what]) => <div key={k} className='co-review-sheet-row'><kbd>{k}</kbd><span>{what}</span></div>)}
                     <div className='co-review-muted'>In the editor: ⌘⌥M comment, ⌘⌥A ask the agent, ⌘⌥V viewed, ⌘⌥↓/↑ next/previous comment.</div>
                 </div>
@@ -208,31 +265,108 @@ export class ReviewWidget extends ReactWidget {
                 {options.map(r => <option key={r.id} value={r.id}>{r.archivedAt ? `${r.title} (archived)` : r.title}</option>)}
             </select>
             {review && <span className={`co-review-agent-pill ${status!.state}`} title={`${status!.title}. Click to choose the agent.`}
-                onClick={() => this.commands.executeCommand(ReviewCommands.CONFIGURE_AGENT.id)}>
-                <span className='co-review-agent-dot' />{agent ? status!.label.replace(/ since .*/, '') : 'Connect agent'}
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.CONFIGURE_AGENT.id))}>
+                <span className='co-review-agent-dot' />{agent ? status!.label.replace(/ since .*/, '') : 'Run an agent here'}
             </span>}
             {AgentConfig.isAcp(agent) && <span className={`${codicon('settings-gear')} action-label`}
                 title={`Model: ${agent?.settingsLabel ?? (Object.values(agent?.settings ?? {}).join(' · ') || 'the agent\'s default')} — click to choose`}
-                onClick={() => this.commands.executeCommand(ReviewCommands.AGENT_SETTINGS.id)} />}
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.AGENT_SETTINGS.id), 'Agent model and settings')} />}
             {this.reviews.windowReviewId && <span className={`${codicon('files')} action-label`} title='Show or hide the explorer (⌘B)'
-                onClick={() => this.commands.executeCommand('core.toggle.left.panel')} />}
+                {...pressable(() => this.commands.executeCommand('core.toggle.left.panel'), 'Show or hide the explorer')} />}
             {review && <span className={`${codicon('map')} action-label`} title='Overview: what this is, how it works, every finding'
-                onClick={() => this.commands.executeCommand(ReviewCommands.OPEN_OVERVIEW.id)} />}
-            <span className={`${codicon('add')} action-label`} title='New review' onClick={() => this.commands.executeCommand(ReviewCommands.CREATE_REVIEW.id)} />
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.OPEN_OVERVIEW.id), 'Overview')} />}
+            <span className={`${codicon('add')} action-label`} title='New review' {...pressable(() => this.commands.executeCommand(ReviewCommands.CREATE_REVIEW.id), 'New review')} />
             {(review || this.reviews.archivedReviews.length > 0) && <span className={`${codicon('ellipsis')} action-label`} title='More actions'
-                onClick={() => this.commands.executeCommand(ReviewCommands.REVIEW_ACTIONS.id)} />}
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.REVIEW_ACTIONS.id), 'More actions')} />}
         </div>;
     }
 
+    /** No review yet: what to ask the agent for, with the command to paste into it; reviewing by hand comes last. */
     protected renderEmpty(): React.ReactNode {
         return <div className='co-review-empty'>
-            <span className={`${codicon('comment-discussion')} co-review-empty-icon`} />
-            <p><b>No review is open for this repository.</b></p>
-            <p>A review can span the whole repository, a branch, a commit, or selected files and folders.</p>
-            <button className='theia-button' onClick={() => this.commands.executeCommand(ReviewCommands.CREATE_REVIEW.id)}>Start a Review</button>
-            <p>Want Claude Code, Pi, Oh My Pi or another agent to answer your questions and open reviews of its own work?</p>
-            <button className='theia-button secondary' onClick={() => this.commands.executeCommand(ReviewCommands.SETUP_HARNESS.id)}>Connect an Agent</button>
+            <p><b>What do you want to do?</b></p>
+            <p>Type one of these in your agent. It opens the review here.</p>
+            <ul className='co-review-jobs'>
+                {JOBS.map(job => <li key={job.claude} className='co-review-job'>
+                    <div className='co-review-job-title'>{job.title}</div>
+                    <div className='co-review-job-what'>{job.what}</div>
+                    <div className='co-review-job-command'>
+                        <span className='co-review-job-harness'>Claude Code</span>
+                        <code>{job.claude}</code>
+                        <span className={`${codicon(this.copied === job.claude ? 'check' : 'copy')} action-label`} title={`Copy ${job.claude}`}
+                            {...pressable(() => this.copy(job.claude), `Copy ${job.claude}`)} />
+                    </div>
+                    <div className='co-review-job-command'>
+                        <span className='co-review-job-harness'>Pi</span>
+                        <code>{job.pi}</code>
+                        <span className={`${codicon(this.copied === job.pi ? 'check' : 'copy')} action-label`} title={`Copy ${job.pi}`}
+                            {...pressable(() => this.copy(job.pi), `Copy ${job.pi}`)} />
+                    </div>
+                </li>)}
+            </ul>
+            <p className='co-review-sr' role='status'>{this.copied
+                ? this.copyFailed
+                    ? 'Couldn\'t copy. Select the command and copy it.'
+                    : `Copied ${this.copied.replace(/ ?<[^>]*>$/, '')}${/<[^>]*>$/.test(this.copied) ? `; add the ${this.copied.replace(/^.*<([^>]*)>$/, '$1')}` : ''}`
+                : ''}</p>
+            {this.copyFailed && this.copied && <p className='co-review-copy-failed'>
+                Couldn't copy automatically. Select the command and copy it, or type it.
+            </p>}
+            <p>Commands not found in your agent? <span className='co-review-link'
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.SETUP_HARNESS.id))}>Set up your own agent</span> first.</p>
+            <p>No agent? <span className='co-review-link'
+                {...pressable(() => this.commands.executeCommand(ReviewCommands.CREATE_REVIEW.id))}>Review by hand</span>: comment on any line, then finish.</p>
         </div>;
+    }
+
+    /** Copies a job's command; a placeholder (`<number>`) is left for the reviewer to type after it. */
+    protected async copy(command: string): Promise<void> {
+        const text = command.replace(/ ?<[^>]*>$/, '').trim();
+        let copied = false;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                copied = true;
+            }
+        } catch {
+            copied = false;
+        }
+        if (!copied) {
+            copied = this.selectAndCopy(text);
+        }
+        this.copyFailed = !copied;
+        this.copied = command;
+        this.update();
+        window.setTimeout(() => {
+            if (this.copied === command) {
+                this.copied = undefined;
+                this.update();
+            }
+        }, copied ? 1500 : 6000);
+    }
+
+    /**
+     * The old copy path, for pages served over plain HTTP, where `navigator.clipboard` does not exist
+     * because only HTTPS and localhost are secure contexts.
+     */
+    protected selectAndCopy(text: string): boolean {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        let copied = false;
+        try {
+            copied = document.execCommand('copy');
+        } catch {
+            copied = false;
+        }
+        area.remove();
+        this.node.focus();
+        return copied;
     }
 
     /** The agent's last moves, newest first; a click opens the thread. */
@@ -243,7 +377,7 @@ export class ReviewWidget extends ReactWidget {
         }
         return <div className='co-review-feed' aria-label='Agent activity'>
             {entries.map(e => <div key={e.key} className={`co-review-feed-item ${e.threadId ? 'link' : ''}`}
-                onClick={() => e.threadId && this.reviews.revealThread(e.threadId)}>
+                {...(e.threadId ? pressable(() => this.reviews.revealThread(e.threadId!)) : {})}>
                 <span className={codicon('sparkle')} />
                 <span className='co-review-feed-text'>{e.text}</span>
                 <span className='co-review-feed-time'>{ago(e.at)}</span>
@@ -268,7 +402,7 @@ export class ReviewWidget extends ReactWidget {
         if ((this.filter === 'files' && !files) || (this.filter === 'out-of-scope' && !outOfScope)) {
             this.filter = 'open';
         }
-        // To triage: the most severe first; elsewhere by place.
+        // New findings: the most severe first; elsewhere by place.
         const threads = review.threads
             .filter(t => this.filter === 'all' || (this.filter === 'out-of-scope' ? isOutOfScope(t) : t.status === this.filter && (this.filter === 'resolved' || inScope(t))))
             .sort((a, b) => this.sortKey(a).localeCompare(this.sortKey(b)) || a.number - b.number);
@@ -293,6 +427,15 @@ export class ReviewWidget extends ReactWidget {
                 <span className='co-review-spacer' />
                 <button className='theia-button' title='Close this window: the agent knows you are done' onClick={() => this.reviews.finish()}>Done</button>
             </div>}
+            {!review.bundle && !review.agent && review.purpose !== 'explain' && <div className='co-review-submit-bar'>
+                <span className='co-review-muted'>{review.archivedAt ? 'Finished. Reopen it to keep going.'
+                    : `${open ? `${open} open comment${open === 1 ? '' : 's'}. ` : ''}Finish when you are done; it stays under ⋯ → Show archived.`}</span>
+                <span className='co-review-spacer' />
+                {review.archivedAt
+                    ? <span className='co-review-link' {...pressable(() => this.reviews.archiveReview(review.id, false))}>Reopen</span>
+                    : <button className='theia-button' title='Mark this review finished (archive it)'
+                        onClick={() => this.reviews.archiveReview(review.id, true)}><span className={codicon('check')} /> Finish review</button>}
+            </div>}
             {(review.bundle || review.agent) && review.purpose !== 'explain' && <SubmitReview review={review} manager={this.reviews} open={this.submitOpen}
                 onOpenChange={o => { this.submitOpen = o; this.update(); }}
                 pending={{
@@ -304,7 +447,7 @@ export class ReviewWidget extends ReactWidget {
                     <span>Drafts</span>
                     <span className='co-review-spacer' />
                     {drafts.filter(d => d.body.trim()).length > 1 &&
-                        <span className='co-review-link' onClick={() => this.reviews.submitAllDrafts()}>Submit all</span>}
+                        <span className='co-review-link' {...pressable(() => this.reviews.submitAllDrafts())}>Submit all</span>}
                 </div>
                 {drafts.map(draft => <DraftEditor key={draft.id}
                     manager={this.reviews}
@@ -313,8 +456,8 @@ export class ReviewWidget extends ReactWidget {
                     acceptFocus={!draft.location.range}
                     onOpen={() => this.openDraft(draft.location, draft.id)} />)}
             </div>}
-            <div className='co-review-filters' role='tablist'>
-                {proposed > 0 && this.renderFilter('proposed', 'To triage', proposed)}
+            <div className='co-review-filters' role='tablist' aria-label='Threads'>
+                {proposed > 0 && this.renderFilter('proposed', 'New', proposed)}
                 {this.renderFilter('open', 'Open', open)}
                 {this.renderFilter('resolved', 'Resolved', resolved)}
                 {outOfScope > 0 && this.renderFilter('out-of-scope', 'Out of scope', outOfScope)}
@@ -323,28 +466,33 @@ export class ReviewWidget extends ReactWidget {
                 <span className='co-review-spacer' />
                 {this.filter !== 'files' && review.threads.some(t => t.labels?.length) &&
                     <span className={`co-review-filter co-review-grouping ${this.grouping === 'area' ? 'active' : ''}`}
-                        title='Group threads by area (their first label) instead of by file'
-                        onClick={() => { this.grouping = this.grouping === 'area' ? 'file' : 'area'; this.update(); }}>
+                        title='Group threads by area (their first label) instead of by file' aria-pressed={this.grouping === 'area'}
+                        {...pressable(() => { this.grouping = this.grouping === 'area' ? 'file' : 'area'; this.update(); }, 'Group by area')}>
                         <span className={codicon('tag')} />
                     </span>}
                 <span className={`${codicon('keyboard')} action-label co-review-keys`} title='Keyboard shortcuts (?)'
-                    onClick={() => { this.sheetOpen = true; this.update(); }} />
+                    {...pressable(() => this.openSheet(), 'Keyboard shortcuts')} />
             </div>
-            {this.filter === 'files' ? this.renderFiles(review) : <div className='co-review-threads' role='list'>
+            {this.filter === 'files' ? <div id='co-review-tabpanel' role='tabpanel'>{this.renderFiles(review)}</div>
+                : <div className='co-review-threads' id='co-review-tabpanel' role='tabpanel'>
                 {threads.length === 0 && this.renderNoThreads(review, { open, proposed, resolved })}
-                {ordered.map(([key, group]) => <div key={key} className='co-review-group'>
-                    {this.grouping === 'area'
-                        ? <div className='co-review-group-header' title={`${group.length} thread${group.length === 1 ? '' : 's'} labelled ${key}`}>
-                            <span className={codicon('tag')} />
-                            <span className='co-review-group-label'>{key}</span>
-                            <span className='co-review-group-count'>{group.length}</span>
-                        </div>
-                        : <div className='co-review-group-header' title={key}>
-                            <span className={codicon(group[0].location.kind === 'repository' ? 'repo' : group[0].location.kind === 'directory' ? 'folder' : 'file')} />
-                            <span className='co-review-group-label' onClick={() => this.openGroup(group[0])}>{key.split('/').pop() || key}</span>
-                            {key.includes('/') && <span className='co-review-group-dir'>{key.slice(0, key.lastIndexOf('/') + 1)}</span>}
-                        </div>}
-                    {group.map(thread => <ThreadView key={thread.id}
+                {ordered.map(([key, group], index) => {
+                    // The header is the list's name, so it sits outside the list: a list may only contain its items.
+                    const headerId = `co-review-group-${index}`;
+                    return <div key={key} className='co-review-group-wrap'>
+                        {this.grouping === 'area'
+                            ? <div className='co-review-group-header' id={headerId} title={`${group.length} thread${group.length === 1 ? '' : 's'} labelled ${key}`}>
+                                <span className={codicon('tag')} />
+                                <span className='co-review-group-label'>{key}</span>
+                                <span className='co-review-group-count'>{group.length}</span>
+                            </div>
+                            : <div className='co-review-group-header' id={headerId} title={key}>
+                                <span className={codicon(group[0].location.kind === 'repository' ? 'repo' : group[0].location.kind === 'directory' ? 'folder' : 'file')} />
+                                <span className='co-review-group-label' {...pressable(() => this.openGroup(group[0]), `Open ${key}`)}>{key.split('/').pop() || key}</span>
+                                {key.includes('/') && <span className='co-review-group-dir'>{key.slice(0, key.lastIndexOf('/') + 1)}</span>}
+                            </div>}
+                        <div className='co-review-group' role='list' aria-labelledby={headerId}>
+                            {group.map(thread => <ThreadView key={thread.id}
                         manager={this.reviews}
                         thread={thread}
                         label={this.reviews.locationLabel(thread.location)}
@@ -355,7 +503,9 @@ export class ReviewWidget extends ReactWidget {
                         onSelect={() => { this.selectedThreadId = thread.id; this.update(); }}
                         onOpen={() => this.openThread(thread)}
                         onOpenReference={(path, line, end) => this.navigator.openReference(path, line, end)} />)}
-                </div>)}
+                        </div>
+                    </div>;
+                })}
             </div>}
         </>;
     }
@@ -374,18 +524,18 @@ export class ReviewWidget extends ReactWidget {
                         editor and click + to comment, or select code and choose Ask Agent.</>
                     : <>Hover a line in the editor and click + to comment (drag for several lines).
                         To ask an agent about code, <span className='co-review-link'
-                            onClick={() => this.commands.executeCommand(ReviewCommands.CONFIGURE_AGENT.id)}>connect one</span>.</>}
+                            {...pressable(() => this.commands.executeCommand(ReviewCommands.CONFIGURE_AGENT.id))}>connect one</span>.</>}
             </div>;
         }
         if (this.filter === 'open' && !counts.open && !counts.proposed) {
             return <div className='co-review-hint co-review-empty-state'>
                 <span className={codicon('pass-filled')} /> <b>Everything is resolved.</b>
                 {(review.bundle || agent) && review.purpose !== 'explain' && <> Submit your review to tell {agent?.name ?? 'the agent'}. <span className='co-review-link'
-                    onClick={() => { this.submitOpen = true; this.update(); }}>Submit review…</span></>}
-                {review.purpose === 'explain' && <> Close it when you are done: <span className='co-review-link' onClick={() => this.reviews.finish()}>Done</span></>}
+                    {...pressable(() => { this.submitOpen = true; this.update(); })}>Submit review…</span></>}
+                {review.purpose === 'explain' && <> Close it when you are done: <span className='co-review-link' {...pressable(() => this.reviews.finish())}>Done</span></>}
             </div>;
         }
-        return <div className='co-review-hint'>{this.filter === 'proposed' ? 'Nothing left to triage.' : `No ${this.filter === 'out-of-scope' ? 'out-of-scope' : this.filter} threads.`}</div>;
+        return <div className='co-review-hint'>{this.filter === 'proposed' ? 'No new findings left.' : `No ${this.filter === 'out-of-scope' ? 'out-of-scope' : this.filter} threads.`}</div>;
     }
 
     /** The Files tab: a change's files by folder, each with its viewed check; a repository's areas as a folder tree. */
@@ -398,7 +548,7 @@ export class ReviewWidget extends ReactWidget {
             <span className='co-review-progress'><span style={{ width: `${Math.round(100 * files.viewed / Math.max(files.total, 1))}%` }} /></span>
             <span className='co-review-spacer' />
             {files.viewed < files.total && <span className='co-review-link' title='Open the next file you have not viewed (N)'
-                onClick={() => this.navigator.openNextUnviewed()}>Next unviewed</span>}
+                {...pressable(() => this.navigator.openNextUnviewed())}>Next unviewed</span>}
         </div>;
         if (change && root) {
             const stats = new Map(this.navigator.changeFiles().map(f => [f.path, f]));
@@ -418,7 +568,7 @@ export class ReviewWidget extends ReactWidget {
             return <div className='co-review-files'>
                 {head}
                 {[...folders].sort(([a], [b]) => a.localeCompare(b)).map(([dir, paths]) => <div key={dir} className='co-review-files-folder'>
-                    <div className='co-review-files-dir' onClick={() => { this.toggleFold(dir); }}>
+                    <div className='co-review-files-dir' aria-expanded={!this.folded.has(dir)} {...pressable(() => this.toggleFold(dir))}>
                         <span className={codicon(this.folded.has(dir) ? 'chevron-right' : 'chevron-down')} />
                         <span className={codicon('folder')} /><span className='co-review-files-dir-name'>{dir || '(root)'}</span>
                         <FolderMarks state={marksOf(paths.map(p => this.reviews.pathState(p)))} onMark={state => this.reviews.setPathState(paths, state)} />
@@ -428,11 +578,11 @@ export class ReviewWidget extends ReactWidget {
                         const viewed = !!state;
                         const f = stats.get(path);
                         return <div key={path} className={`co-review-files-file ${viewed ? 'viewed' : ''} ${state === 'skipped' ? 'skipped' : ''}`} title={`Open the diff of ${path}`}
-                            onClick={() => this.navigator.openChangedFile(path)}>
+                            {...pressable(() => this.navigator.openChangedFile(path), `Open the diff of ${path}`)}>
                             {state === 'skipped'
-                                ? <span className={`${codicon('circle-slash')} co-review-files-skipped`} title="Don't care: click to unmark" role='button'
-                                    onClick={e => { e.stopPropagation(); this.reviews.setPathState([path], false); }} />
-                                : <input type='checkbox' checked={viewed} title={viewed ? 'Viewed: click to unmark' : 'Mark as viewed'}
+                                ? <span className={`${codicon('circle-slash')} co-review-files-skipped`} title="Don't care: click to unmark"
+                                    {...pressable(e => { e.stopPropagation(); this.reviews.setPathState([path], false); }, `${path}: don't care. Unmark`)} />
+                                : <input type='checkbox' checked={viewed} title={viewed ? 'Viewed: click to unmark' : 'Mark as viewed'} aria-label={`${path} viewed`}
                                     onClick={e => e.stopPropagation()} onChange={() => this.reviews.setPathState([path], !viewed)} />}
                             <span className='name'>{path.slice(path.lastIndexOf('/') + 1)}</span>
                             {comments.get(path) && <span className='co-review-changed-comments' title={`${comments.get(path)} open comment${comments.get(path) === 1 ? '' : 's'}`}>
@@ -479,10 +629,10 @@ export class ReviewWidget extends ReactWidget {
         const draw = (node: Node, depth: number): React.ReactNode => <div key={node.path}>
             <div className={`co-review-coverage-area ${node.next ? '' : 'done'}`} style={{ paddingLeft: 6 + depth * 12 }}
                 title={node.next ? `${node.path}: open the next file to review, ${node.next}` : `${node.path}: all files viewed`}
-                onClick={() => node.next && this.navigator.openReference(node.next)}>
+                {...(node.next ? pressable(() => this.navigator.openReference(node.next!)) : {})}>
                 {node.children.size > 0
-                    ? <span className={codicon(this.folded.has(node.path) ? 'chevron-right' : 'chevron-down')}
-                        onClick={e => { e.stopPropagation(); this.toggleFold(node.path); }} />
+                    ? <span className={codicon(this.folded.has(node.path) ? 'chevron-right' : 'chevron-down')} aria-expanded={!this.folded.has(node.path)}
+                        {...pressable(e => { e.stopPropagation(); this.toggleFold(node.path); }, this.folded.has(node.path) ? `Expand ${node.name}` : `Collapse ${node.name}`)} />
                     : <span className='co-review-coverage-leaf' />}
                 <span className={codicon(node.next ? 'folder' : 'pass-filled')} />
                 <span className='co-review-coverage-path'>{node.name}</span>
@@ -528,8 +678,27 @@ export class ReviewWidget extends ReactWidget {
     }
 
     protected renderFilter(filter: Filter, label: string, count: number | string): React.ReactNode {
-        return <span role='tab' aria-selected={this.filter === filter} className={`co-review-filter ${this.filter === filter ? 'active' : ''} ${filter === 'proposed' ? 'triage' : ''}`}
-            onClick={() => { this.filter = filter; this.filterChosen = true; this.update(); }}>
+        const choose = () => { this.filter = filter; this.filterChosen = true; this.update(); };
+        const active = this.filter === filter;
+        return <span role='tab' aria-selected={active} aria-controls='co-review-tabpanel' tabIndex={active ? 0 : -1}
+            className={`co-review-filter ${active ? 'active' : ''} ${filter === 'proposed' ? 'triage' : ''}`}
+            onClick={choose}
+            onKeyDown={e => {
+                // Arrow keys move between the tabs and show the one they land on; Home and End jump to the ends.
+                const tabs = Array.from(e.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[role="tab"]'));
+                const at = tabs.indexOf(e.currentTarget);
+                const to = e.key === 'ArrowRight' ? tabs[(at + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(at - 1 + tabs.length) % tabs.length]
+                    : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : undefined;
+                if (to) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    to.focus();
+                    to.click();
+                } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    choose();
+                }
+            }}>
             {label} <span className='co-review-filter-count'>{count}</span>
         </span>;
     }
@@ -591,6 +760,7 @@ function SubmitReview({ review, manager, open, onOpenChange, pending }: {
     const verdict = review.verdict;
     const agent = review.agent?.name ?? 'the agent';
     const label: Record<ReviewDecision, string> = { approve: 'Approve', 'request-changes': 'Request changes', comment: 'Comment' };
+    const decisions = Object.keys(label) as ReviewDecision[];
     if (!open) {
         return <div className='co-review-submit-bar'>
             <span className='co-review-muted'>
@@ -602,8 +772,8 @@ function SubmitReview({ review, manager, open, onOpenChange, pending }: {
             <button className='theia-button co-review-submit-button' title='Send your comments and a verdict to the agent (S)' onClick={() => onOpenChange(true)}>
                 <span className={codicon('check')} /> Submit review…
             </button>
-            {note && <span className={`co-review-github-note ${note.error ? 'error' : ''}`}>
-                {note.text} {note.url && <span className='co-review-link' onClick={() => window.open(note.url, '_blank', 'noopener')}>Open on GitHub</span>}
+            {note && <span className={`co-review-github-note ${note.error ? 'error' : ''}`} role={note.error ? 'alert' : 'status'}>
+                {note.text} {note.url && <a className='co-review-link' href={note.url} target='_blank' rel='noopener noreferrer'>Open on GitHub</a>}
             </span>}
         </div>;
     }
@@ -655,15 +825,30 @@ function SubmitReview({ review, manager, open, onOpenChange, pending }: {
         <ul className='co-review-submit-summary'>
             <li><b>{plural(pending.open, 'open thread', 'open threads')}</b> {pending.open === 1 ? 'goes' : 'go'} to {agent}</li>
             {pending.drafts > 0 && <li className='warn'><b>{plural(pending.drafts, 'draft', 'drafts')}</b> not posted yet: they won't be sent.
-                {' '}<span className='co-review-link' onClick={() => manager.submitAllDrafts()}>Post {pending.drafts === 1 ? 'it' : 'them'}</span></li>}
-            {pending.proposed > 0 && <li className='warn'><b>{plural(pending.proposed, 'finding', 'findings')}</b> not triaged: {pending.proposed === 1 ? 'it' : 'they'} won't be sent</li>}
+                {' '}<span className='co-review-link' {...pressable(() => manager.submitAllDrafts())}>Post {pending.drafts === 1 ? 'it' : 'them'}</span></li>}
+            {pending.proposed > 0 && <li className='warn'><b>{plural(pending.proposed, 'finding', 'findings')}</b> still new: {pending.proposed === 1 ? 'it' : 'they'} won't be sent</li>}
             {pending.unviewed !== undefined && pending.unviewed > 0 && <li><b>{plural(pending.unviewed, 'file', 'files')}</b> not viewed yet</li>}
         </ul>
-        <div className='co-review-decisions'>
-            {(Object.keys(label) as ReviewDecision[]).map(d => <span key={d} className={`co-review-decision ${d} ${decision === d ? 'active' : ''}`}
-                onClick={() => setDecision(d)}>{label[d]}</span>)}
+        <div className='co-review-decisions' role='radiogroup' aria-label='Verdict'>
+            {decisions.map(d => <span key={d} role='radio' aria-checked={decision === d} tabIndex={decision === d ? 0 : -1}
+                className={`co-review-decision ${d} ${decision === d ? 'active' : ''}`}
+                onClick={() => setDecision(d)}
+                onKeyDown={e => {
+                    // A radio group: arrow keys move the choice, Space picks the focused one.
+                    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                    if (step) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const next = decisions[(decisions.indexOf(d) + step + decisions.length) % decisions.length];
+                        setDecision(next);
+                        (e.currentTarget.parentElement!.querySelector(`.co-review-decision.${next}`) as HTMLElement | null)?.focus();
+                    } else if (e.key === ' ') {
+                        e.preventDefault();
+                        setDecision(d);
+                    }
+                }}>{label[d]}</span>)}
         </div>
-        <textarea ref={textarea} className='theia-input' rows={3} value={summary}
+        <textarea ref={textarea} className='theia-input' rows={3} value={summary} aria-label='Message to the agent'
             placeholder={`${post ? 'Message to the agent and on GitHub' : 'Message to the agent'} (optional) — ⌘/Ctrl+Enter submits`}
             onChange={e => setSummary(e.currentTarget.value)}
             onKeyDown={e => {
@@ -681,7 +866,7 @@ function SubmitReview({ review, manager, open, onOpenChange, pending }: {
             {github.postedRound !== undefined && <span className='co-review-muted'> (round {github.postedRound} was posted)</span>}
         </label>}
         <div className='co-review-composer-actions'>
-            <span className='co-review-link' onClick={() => onOpenChange(false)}>Cancel</span>
+            <span className='co-review-link' {...pressable(() => onOpenChange(false))}>Cancel</span>
             <button className='theia-button' disabled={busy} onClick={submit}>{label[decision]}</button>
         </div>
     </div>;

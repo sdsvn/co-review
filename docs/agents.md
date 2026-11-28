@@ -5,7 +5,7 @@ asks the reviewer to decide. There are two ways for an agent to join, depending 
 
 | | **ACP** — Co-Review starts the agent | **MCP / Pi** — the agent (in its harness) starts Co-Review |
 |---|---|---|
-| Who initiates | The reviewer, from the Review panel (*Connect agent*) | The agent: Claude Code or Pi working on a task |
+| Who initiates | The reviewer, from the Review panel (*Run an agent here*) | The agent: Claude Code or Pi working on a task |
 | Transport | [Agent Client Protocol](https://agentclientprotocol.com) over stdio | [Model Context Protocol](https://modelcontextprotocol.io) tools (Streamable HTTP, or stdio via `co-review mcp`) |
 | Latency | Immediate: every question starts a turn; the answer **streams** | The agent answers when it calls `await_reviewer`; answers arrive whole |
 | Agent's context | A fresh session per thread (knows only the repo + thread) | The agent's own session — it knows what it just built and why |
@@ -55,11 +55,11 @@ An ACP agent gets the part of the map nearest the question in its first prompt. 
 
 ACP (Agent Client Protocol) lets the reviewer summon an agent on demand from the Review panel.
 
-1. Open the Review panel → **Connect agent** → pick a detected agent (Claude Code, Gemini CLI, OpenCode, Goose, Oh My Pi,
+1. Open the Review panel → **Run an agent here** → pick a detected agent (Claude Code, Gemini CLI, OpenCode, Goose, Oh My Pi,
    Pi, Codex — whichever are installed) or enter any ACP command.
    Then pick the **model** and **reasoning effort**, from the list the agent itself offers (Escape keeps its default).
    The choice shows next to the agent in the panel; click it to change it.
-2. Select code → **Ask Agent** (or click **+** in the gutter, or a line of a diff: with an agent connected, asking is the default; **Comment instead** or `Cmd+Alt+M` makes it a review comment, feedback that goes with your verdict).
+2. Select code → **Ask Agent** or `Cmd+Alt+A`. The gutter's **+** and a line of a diff start a review comment, feedback that goes with your verdict; its **Ask Agent** button turns it into a question.
 3. The answer streams into the thread. Reply in the thread to follow up (same ACP session).
    Permission requests appear as buttons; **Stop** cancels the turn.
 
@@ -76,7 +76,7 @@ The setup depends on the harness:
 - **Oh My Pi** — install the Co-Review omp package.
 - **Other harnesses** (Codex, Cursor, VS Code, Zed, Gemini CLI, OpenCode, Goose, etc.) — add the MCP server and, optionally, the skills.
 
-[Connect your agent](agent-setup.md) has the config for each harness. Inside Co-Review, **Review: Add Co-Review to an Agent Harness (MCP)…** does it for you.
+[Connect your agent](agent-setup.md) has the config for each harness. Inside Co-Review, **Review: Use Your Own Agent (MCP)…** does it for you.
 
 ### How `co-review mcp` works
 

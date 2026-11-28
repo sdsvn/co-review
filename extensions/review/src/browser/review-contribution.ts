@@ -568,8 +568,8 @@ export class ReviewContribution extends AbstractViewContribution<ReviewWidget> i
             range = new monaco.Range(selection.startLineNumber, selection.startColumn, endLine, endColumn);
             kind = 'range';
         }
-        // Asking is the default with an agent; a comment is chosen on purpose (Cmd+Alt+M, the Comment buttons).
-        const defaultIntent = intent ?? 'question';
+        // A comment is the default; asking is chosen on purpose (Cmd+Alt+A, Ask Agent, the draft's Ask button).
+        const defaultIntent = intent ?? 'comment';
         await this.startDraft({ kind, uri, range: fromMonacoRange(range), symbol: symbol?.path, anchor: await this.locations.captureAnchor(model, range) }, defaultIntent);
     }
 
@@ -652,7 +652,7 @@ export class ReviewContribution extends AbstractViewContribution<ReviewWidget> i
         return undefined;
     }
 
-    /** Every open thread and proposed finding of the review, searchable; picking one opens it in the editor. */
+    /** Every open thread and new finding of the review, searchable; picking one opens it in the editor. */
     protected async goToComment(): Promise<void> {
         const review = this.reviews.activeReview;
         if (!review) {
@@ -664,8 +664,8 @@ export class ReviewContribution extends AbstractViewContribution<ReviewWidget> i
             thread,
             label: `#${thread.number} ${thread.messages[0]?.body.split('\n')[0].slice(0, 80) ?? ''}`,
             description: this.reviews.locationLabel(thread.location),
-            detail: `${thread.status === 'proposed' ? 'Proposed finding · ' : ''}${thread.messages.length} message${thread.messages.length === 1 ? '' : 's'} · ${thread.messages[thread.messages.length - 1]?.author.name ?? ''}`
-        })), { placeHolder: `Open threads and proposed findings in "${review.title}"`, matchOnDescription: true, matchOnDetail: true });
+            detail: `${thread.status === 'proposed' ? 'New finding · ' : ''}${thread.messages.length} message${thread.messages.length === 1 ? '' : 's'} · ${thread.messages[thread.messages.length - 1]?.author.name ?? ''}`
+        })), { placeHolder: `Open threads and new findings in "${review.title}"`, matchOnDescription: true, matchOnDetail: true });
         if (picked) {
             this.reviews.setCollapsed(picked.thread.id, false);
             await this.navigator.open(picked.thread.location);
@@ -688,7 +688,7 @@ export class ReviewContribution extends AbstractViewContribution<ReviewWidget> i
             { label: '$(fold) Collapse all comments', id: ReviewCommands.COLLAPSE_ALL.id },
             { label: '$(unfold) Expand all comments', id: ReviewCommands.EXPAND_ALL.id },
             { label: '$(comment) Comment on the repository', id: ReviewCommands.COMMENT_REPOSITORY.id },
-            { label: `$(hubot) ${review.agent ? 'Change agent…' : 'Connect agent…'}`, id: ReviewCommands.CONFIGURE_AGENT.id },
+            { label: `$(hubot) ${review.agent ? 'Change agent…' : 'Run an agent here…'}`, id: ReviewCommands.CONFIGURE_AGENT.id },
             ...AgentConfig.isAcp(review.agent) ? [{ label: '$(settings-gear) Choose agent model…', id: ReviewCommands.AGENT_SETTINGS.id }] : [],
             { label: '$(device-mobile) Open mobile view', id: 'co-review.mobile' },
             { label: '$(plug) Add Co-Review to an agent harness (MCP)…', id: ReviewCommands.SETUP_HARNESS.id },

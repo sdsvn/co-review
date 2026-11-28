@@ -8,7 +8,7 @@ import * as DOMPurify from '@theia/core/shared/dompurify';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { PatchAnchor, ReviewThread } from '../../common/review-model';
 import { matchesPath, parsePatch, parsePatchMeta, PatchFile, PatchMeta, PatchRow } from '../../common/patch';
-import { DraftEditor, FolderMarks, marksOf, ThreadView } from '../review-components';
+import { DraftEditor, FolderMarks, marksOf, pressable, ThreadView } from '../review-components';
 import { ReviewDraft, ReviewManager } from '../review-manager';
 import { ReviewNavigator } from '../review-navigator';
 import { CodeHover, CodeNavigation } from '../review-code';
@@ -274,12 +274,48 @@ export class PatchReviewWidget extends ReactWidget implements Navigatable {
     }
 
     protected addDraft(anchor: PatchAnchor): void {
-        // A line or lines of the change ask the agent (with one); the patch and its files take a comment.
-        const lines = anchor.type === 'code-line' || anchor.type === 'code-range';
-        this.reviews.addDraft({ kind: 'patch', uri: this.options.uri, patchAnchor: anchor, anchor: { text: anchor.source ?? '' } }, lines ? 'question' : 'comment');
+        // Everything starts as a comment; asking the agent is the draft's second button.
+        this.reviews.addDraft({ kind: 'patch', uri: this.options.uri, patchAnchor: anchor, anchor: { text: anchor.source ?? '' } }, 'comment');
     }
 
-    protected onRowClick(e: React.MouseEvent, path: string, row: PatchRow): void {
+    /** A file's lines from the keyboard: ↑/↓ move, Enter or C comments (Shift ends a range), O opens the file at the line. */
+    protected onRowsKey(e: React.KeyboardEvent<HTMLElement>, file: PatchFile): void {
+        if ((e.target as HTMLElement).closest('input, textarea, .co-review-patch-slot, .co-review-thread')) {
+            return;
+        }
+        const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(':scope > .co-review-patch-row'));
+        const current = (e.target as HTMLElement).closest<HTMLElement>('.co-review-patch-row');
+        const at = current ? rows.indexOf(current) : -1;
+        const focus = (i: number) => {
+            e.preventDefault();
+            e.stopPropagation();
+            rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus();
+        };
+        const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (key === 'ArrowDown') {
+            return focus(at + 1);
+        } else if (key === 'ArrowUp') {
+            return focus(at < 0 ? 0 : at - 1);
+        } else if (key === 'Home') {
+            return focus(0);
+        } else if (key === 'End') {
+            return focus(rows.length - 1);
+        }
+        const row = current && file.rows[Number(current.dataset.index)];
+        if (!row || row.t === 'hunk') {
+            return;
+        }
+        if (key === 'Enter' || key === 'c') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.onRowClick(e, file.path, row);
+        } else if (key === 'o') {
+            e.preventDefault();
+            this.onLineNumber(file.path, row, row.t === 'del' ? 'old' : 'new');
+        }
+    }
+
+    protected onRowClick(e: { shiftKey: boolean }, path: string, row: PatchRow): void {
         const line = rowLine(row);
         if (line === undefined) {
             return;
@@ -358,9 +394,9 @@ export class PatchReviewWidget extends ReactWidget implements Navigatable {
                     <span>{meta?.title ?? this.slug}</span>
                     {meta?.number && <span className='co-review-muted'>#{meta.number}</span>}
                     <span className='co-review-spacer' />
-                    <span className={`${codicon('comment')} action-label`} title='Comment on the patch' onClick={() => this.addDraft({ type: 'patch' })} />
+                    <span className={`${codicon('comment')} action-label`} title='Comment on the patch' {...pressable(() => this.addDraft({ type: 'patch' }), 'Comment on the patch')} />
                     <span className={`${codicon('collapse-all')} action-label`} title='Collapse all files'
-                        onClick={() => { this.files.forEach(f => this.collapsed.add(f.path)); this.update(); }} />
+                        {...pressable(() => { this.files.forEach(f => this.collapsed.add(f.path)); this.update(); }, 'Collapse all files')} />
                     {this.canSubmit && <button className='theia-button co-review-submit-button'
                         title='Send your comments and a verdict (approve, request changes or comment) to the agent (S in the Review panel)'
                         onClick={() => this.reviews.requestSubmit()}>
@@ -442,7 +478,7 @@ export class PatchReviewWidget extends ReactWidget implements Navigatable {
             };
             const state = marksOf(paths.map(p => this.reviews.pathState(p)));
             return <div key={`dir:${dir}`} className={`co-review-patch-folder ${state ?? ''}`} data-dir={dir}>
-                <div className='co-review-patch-folder-head' onClick={toggle}>
+                <div className='co-review-patch-folder-head' aria-expanded={!folded} {...pressable(toggle)}>
                     <span className={codicon(folded ? 'chevron-right' : 'chevron-down')} />
                     <span className={codicon('folder')} />
                     <span className='co-review-patch-path'>{dir || '(root)'}</span>
@@ -476,7 +512,7 @@ export class PatchReviewWidget extends ReactWidget implements Navigatable {
         const withCode = this.withCode;
         const state = this.reviews.pathState(file.path);
         return <div key={file.path} className={`co-review-patch-file ${state ?? ''}`} data-path={file.path}>
-            <div className='co-review-patch-file-head' onClick={toggle}>
+            <div className='co-review-patch-file-head' aria-expanded={!collapsed} {...pressable(toggle)}>
                 <span className={codicon(collapsed ? 'chevron-right' : 'chevron-down')} />
                 <span className='co-review-patch-path'>{file.path}</span>
                 {file.tag !== 'modified' && <span className='co-review-badge'>{file.tag}</span>}
@@ -484,26 +520,29 @@ export class PatchReviewWidget extends ReactWidget implements Navigatable {
                 {fileItems.length > 0 && <span className='co-review-muted'><span className={codicon('comment-discussion')} /> {fileItems.length}</span>}
                 <span className='co-review-spacer' />
                 {this.withCode && file.tag !== 'deleted' && <span className={`${codicon('go-to-file')} action-label`} title='Open the file'
-                    onClick={e => { e.stopPropagation(); this.code.openHead(this.reviews.activeReview!, file.path, file.rows.find(r => r.n)?.n ?? 1); }} />}
+                    {...pressable(e => { e.stopPropagation(); this.code.openHead(this.reviews.activeReview!, file.path, file.rows.find(r => r.n)?.n ?? 1); }, `Open ${file.path}`)} />}
                 {this.withCode && file.tag === 'modified' && <span className={`${codicon('diff')} action-label`} title='Compare: base and head side by side'
-                    onClick={e => { e.stopPropagation(); this.code.compare(this.reviews.activeReview!, file.path); }} />}
+                    {...pressable(e => { e.stopPropagation(); this.code.compare(this.reviews.activeReview!, file.path); }, `Compare ${file.path}`)} />}
                 <span className={`${codicon('comment')} action-label`} title='Comment on this file'
-                    onClick={e => { e.stopPropagation(); this.addDraft({ type: 'code-file', path: file.path }); }} />
-                <span className={`${codicon('circle-slash')} action-label ${state === 'skipped' ? 'on' : ''}`} role='button'
+                    {...pressable(e => { e.stopPropagation(); this.addDraft({ type: 'code-file', path: file.path }); }, `Comment on ${file.path}`)} />
+                <span className={`${codicon('circle-slash')} action-label ${state === 'skipped' ? 'on' : ''}`} aria-pressed={state === 'skipped'}
                     title={state === 'skipped' ? "Don't care: click to unmark" : "Don't care: done without reading it"}
-                    onClick={e => { e.stopPropagation(); this.mark([file.path], state === 'skipped' ? false : 'skipped'); }} />
+                    {...pressable(e => { e.stopPropagation(); this.mark([file.path], state === 'skipped' ? false : 'skipped'); }, `Don't care: ${file.path}`)} />
                 <label className={`co-review-patch-viewed ${state === 'viewed' ? 'on' : ''}`} title={state === 'viewed' ? 'Viewed: click to unmark' : 'Mark as viewed'}
-                    onClick={e => e.stopPropagation()}>
+                    onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <input type='checkbox' checked={state === 'viewed'} onChange={() => this.mark([file.path], state !== 'viewed')} />Viewed
                 </label>
             </div>
             {!collapsed && <>
                 {fileItems.filter(i => i.anchor.type === 'code-file').map(i => this.renderItem(i))}
-                <div className='co-review-patch-rows'>
+                <div className='co-review-patch-rows' tabIndex={0} role='group'
+                    aria-label={`Lines of ${file.path}. Arrow keys move between lines; Enter or C comments on one, Shift+Enter ends a range.`}
+                    onKeyDown={e => this.onRowsKey(e, file)}>
                     {file.rows.map((row, index) => {
                         const commented = fileItems.some(i => covers(i.anchor, file.path, row));
                         return <React.Fragment key={index}>
-                            <div className={`co-review-patch-row ${row.t} ${commented ? 'commented' : ''}`} data-old={row.o} data-new={row.t === 'del' ? undefined : row.n}>
+                            <div className={`co-review-patch-row ${row.t} ${commented ? 'commented' : ''}`} data-old={row.o} data-new={row.t === 'del' ? undefined : row.n}
+                                data-index={index} tabIndex={-1}>
                                 <span className={`co-review-patch-no ${withCode && row.o ? 'link' : ''}`} title={withCode && row.o ? 'Open the base version here' : undefined}
                                     onClick={() => this.onLineNumber(file.path, row, 'old')}>{row.o ?? ''}</span>
                                 <span className={`co-review-patch-no ${withCode && row.n ? 'link' : ''}`} title={withCode && row.n ? 'Open the file here' : undefined}

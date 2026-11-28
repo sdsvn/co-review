@@ -55,10 +55,10 @@ sequenceDiagram
 
 | To | Do |
 |---|---|
-| Keep or drop a proposed finding | ✓ **Accept finding** / ⊘ **Dismiss finding** on the thread (the panel's **Proposed** tab lists them) |
+| Accept or dismiss an agent's finding | **Accept** / **Dismiss** on the card, or A / D in the panel (its **New** tab lists them) |
 | Ask about a finding | Reply in its thread; the agent answers there |
 | Ask the agent about code | **+** in the gutter (drag for several lines), or select it and press `Cmd+Alt+A` (**Ask Agent**): asking is the default with an agent |
-| Comment on code (feedback for your verdict) | Select it and press `Cmd+Alt+M` (**Comment**), or **Comment instead** in a question's draft |
+| Comment on code (feedback for your verdict) | Select it and press `Cmd+Alt+M` (**Comment**), or click **+** in the gutter: a draft starts as a comment |
 | Suggest an edit | In a comment on a patch line or document text, **Suggest a change** |
 | Move between threads | `Cmd+Alt+↓` / `Cmd+Alt+↑`, or click a thread in the panel |
 | Finish | **Submit review…** in the panel: **Approve**, **Request changes** or **Comment**, with a message |
@@ -130,7 +130,7 @@ it does, a C4 context diagram, the areas, and where it hurts: the load-bearing c
 what's untested, the trust boundaries). Then it adds its findings, at most three per area, labelled with the area,
 each *proposed* for you to keep or dismiss.
 
-**You:** the review opens on the [overview page](#the-overview-page), with the panel on **Proposed**. Accept or
+**You:** the review opens on the [overview page](#the-overview-page), with the panel on **New**. Accept or
 dismiss each finding (**By area** groups them); reply in a finding's thread to ask the agent why. Then submit your
 verdict, and the agent acts on it.
 
@@ -201,7 +201,7 @@ Nothing heavy runs until you reach for it:
 - A comment on a line of the diff is listed in the Review panel under its file (`path:line`), and opens that file's
   diff at the line, with the comment there. One on an old-side line or on a whole file opens on the pull-request
   page, which shows it; so do drafts, where they were written.
-- The agent's proposed findings stay folded in the editor (a gutter icon; the panel's **Proposed** list) until you
+- The agent's proposed findings stay folded in the editor (a gutter icon; the panel's **New** tab) until you
   open one; **Go to Comment** lists them too.
 - On the diff page, a new-side line number opens the file there, and an old-side one the base version (read-only).
   Cmd/Ctrl-click a name to go to its definition; rest the pointer on it for its type and docs. **Compare** on a
@@ -261,5 +261,5 @@ sends it back to revise.
 - **Several reviews.** The switcher at the top of the Review panel lists them; archive the ones you're done with.
 - **Away from your desk.** **⋯ → Open mobile view** reads, replies and submits from a phone
   ([over Tailscale](running-and-packaging.md#phone-view)).
-- **Without an agent.** Every review can be started by hand from the Review panel (**+**), and **⋯ → Connect agent…**
+- **Without an agent.** Every review can be started by hand from the Review panel (**+**), and **⋯ → Run an agent here…**
   brings in an agent for quick questions ([Agents](agents.md)).

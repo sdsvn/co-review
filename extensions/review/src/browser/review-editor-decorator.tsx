@@ -50,7 +50,7 @@ export class ReviewEditorDecorator implements FrontendApplicationContribution {
     }
 
     isShownInline(thread: ReviewThread): boolean {
-        // A proposed finding stays folded (its gutter glyph and the panel's Proposed list show it) until the reviewer
+        // A new finding stays folded (its gutter glyph and the panel's New list show it) until the reviewer
         // opens it, so twenty findings don't interrupt reading the code; then it is accepted or dismissed in place.
         if (thread.status === 'proposed') {
             return this.reviews.isOpened(thread.id) && !this.reviews.isCollapsed(thread.id);
@@ -315,7 +315,7 @@ export class ReviewEditorDecorator implements FrontendApplicationContribution {
 
     /**
      * Opens a draft for the given lines. When the click is inside a non-empty selection, the
-     * selection is used. Several lines default to asking the agent.
+     * selection is used. It starts as a comment.
      */
     protected async addDraftForLines(editor: MonacoEditor, from: number, to: number): Promise<void> {
         const control = editor.getControl();
@@ -338,8 +338,8 @@ export class ReviewEditorDecorator implements FrontendApplicationContribution {
             return;
         }
         const symbol = await this.locations.findEnclosingSymbol(model, range.startLineNumber);
-        // The gutter's + asks the agent (with one); the draft's "Comment instead" makes it a comment.
-        const intent: ThreadIntent = 'question';
+        // The gutter's + starts a comment; asking the agent is the draft's second button.
+        const intent: ThreadIntent = 'comment';
         this.reviews.addDraft({
             kind, uri: (editor.getResourceUri() ?? editor.uri).toString(), range: fromMonacoRange(range), symbol: symbol?.path,
             anchor: await this.locations.captureAnchor(model, range)

@@ -29,6 +29,24 @@ function stopKeys(e: React.KeyboardEvent): void {
     }
 }
 
+/**
+ * Lets a span or div act as a button for the keyboard and screen readers: it takes focus, and Enter or Space press it.
+ * For text links and icons that look like links, where a real <button> would bring the theme's button styles.
+ */
+export function pressable(onPress: (e: React.SyntheticEvent) => void, label?: string): React.HTMLAttributes<HTMLElement> {
+    return {
+        role: 'button', tabIndex: 0, 'aria-label': label,
+        onClick: onPress,
+        onKeyDown: e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onPress(e);
+            }
+        }
+    };
+}
+
 /** Opens `path:line` references (relative to the repository) in the editor. */
 export type OpenReference = (path: string, line?: number, endLine?: number) => void;
 
@@ -87,7 +105,7 @@ function ActivityList({ activity, streaming }: { activity: AgentActivity[]; stre
     }
     const shown = streaming ? activity.slice(-4) : open ? activity : [];
     return <div className='co-review-activity'>
-        {!streaming && <div className='co-review-activity-summary' onClick={e => { e.stopPropagation(); setOpen(!open); }}>
+        {!streaming && <div className='co-review-activity-summary' aria-expanded={open} {...pressable(e => { e.stopPropagation(); setOpen(!open); })}>
             <span className={codicon(open ? 'chevron-down' : 'chevron-right')} />
             {activity.length} step{activity.length === 1 ? '' : 's'}
             {activity.some(a => a.status === 'failed') && <span className='co-review-activity-failed'> · {activity.filter(a => a.status === 'failed').length} failed</span>}
@@ -126,7 +144,7 @@ function ProposalView({ proposal, onDecide }: { proposal: Proposal; onDecide?(ac
             {proposal.path && <span className='co-review-muted'> · {proposal.path}{proposal.startLine ? `:${proposal.startLine}` : ''}</span>}
             <span className='co-review-spacer' />
             {proposal.status === 'pending' && onDecide ? <>
-                <span className='co-review-link' title='Discard the suggested edit; the file stays as it is' onClick={e => { e.stopPropagation(); onDecide(false); }}>Discard</span>
+                <span className='co-review-link' title='Discard the suggested edit; the file stays as it is' {...pressable(e => { e.stopPropagation(); onDecide(false); })}>Discard</span>
                 <button className='theia-button' title='Apply the suggested edit to the file' onClick={e => { e.stopPropagation(); onDecide(true); }}>Apply edit</button>
             </> : <span className={`co-review-badge ${proposal.status === 'accepted' ? 'resolved' : ''}`}>{proposal.status === 'accepted' ? 'edit applied' : 'edit discarded'}</span>}
         </div>
@@ -182,7 +200,7 @@ export function ReplyBox(props: { onSubmit(body: string): Promise<unknown>; focu
         }
     };
     if (!active && !body) {
-        return <input className='theia-input co-review-reply-placeholder' placeholder='Reply…' onFocus={() => setActive(true)} readOnly />;
+        return <input className='theia-input co-review-reply-placeholder' placeholder='Reply…' aria-label='Write a reply' onFocus={() => setActive(true)} readOnly />;
     }
     return <div className='co-review-composer'>
         <textarea className='theia-input' rows={3} value={body} autoFocus placeholder='Reply… (⌘/Ctrl+Enter to send, Esc to cancel)'
@@ -205,12 +223,12 @@ export function ReplyBox(props: { onSubmit(body: string): Promise<unknown>; focu
     </div>;
 }
 
-/** A thread's status change, as a labelled button: Keep / Dismiss a finding, Resolve / Reopen a thread. */
+/** A thread's status change, as a labelled button: Accept / Dismiss a finding, Resolve / Reopen a thread. */
 function StatusActions({ manager, thread }: { manager: ReviewManager; thread: ReviewThread }): React.ReactElement {
     const set = (status: ReviewThread['status']) => (e: React.MouseEvent) => { e.stopPropagation(); manager.setStatus(thread, status); };
     if (thread.status === 'proposed') {
         return <span className='co-review-triage'>
-            <button className='theia-button co-review-accept' title='Keep this finding: it becomes an open thread (A)' onClick={set('open')}>Keep</button>
+            <button className='theia-button co-review-accept' title='Accept this finding: it becomes an open thread (A)' onClick={set('open')}>Accept</button>
             <button className='theia-button secondary' title='Dismiss this finding: not an issue, it moves to Resolved (D)' onClick={set('resolved')}>Dismiss</button>
         </span>;
     }
@@ -223,8 +241,8 @@ function StatusActions({ manager, thread }: { manager: ReviewManager; thread: Re
 
 /** A small icon action; the label is the tooltip. */
 function IconAction(props: { icon: string; title: string; onClick(): void; className?: string }): React.ReactElement {
-    return <span className={`${codicon(props.icon)} action-label co-review-icon ${props.className ?? ''}`} title={props.title} role='button'
-        onClick={e => { e.stopPropagation(); props.onClick(); }} />;
+    return <span className={`${codicon(props.icon)} action-label co-review-icon ${props.className ?? ''}`} title={props.title}
+        {...pressable(e => { e.stopPropagation(); props.onClick(); }, props.title)} />;
 }
 
 /** What a set of files is marked: all viewed, all "don't care", or neither (none or a mix). */
@@ -308,11 +326,14 @@ export function DraftEditor(props: DraftEditorProps): React.ReactElement {
     return <div className={`co-review-thread co-review-draft ${asking ? 'asking' : ''}`}>
         <div className='co-review-thread-header'>
             <span className={codicon(asking ? 'hubot' : 'comment')} />
-            <span className={props.onOpen ? 'co-review-location' : 'co-review-location static'} onClick={props.onOpen}>{props.label}</span>
+            {props.onOpen
+                ? <span className='co-review-location' title='Open location' {...pressable(() => props.onOpen!())}>{props.label}</span>
+                : <span className='co-review-location static'>{props.label}</span>}
             {draft.location.symbol && <span className='co-review-symbol'>{draft.location.symbol}</span>}
             <span className='co-review-spacer' />
-            <span className={`co-review-badge severity ${draft.severity ? `severity-${draft.severity}` : 'unset'}`} role='button'
-                title='Severity (click to change)' onClick={() => manager.updateDraft(draft.id, { severity: nextSeverity })}>
+            <span className={`co-review-badge severity ${draft.severity ? `severity-${draft.severity}` : 'unset'}`}
+                title='Severity (click to change)' {...pressable(() => manager.updateDraft(draft.id, { severity: nextSeverity }),
+                    `Severity: ${draft.severity ?? 'not set'}. Change to ${nextSeverity ?? 'not set'}`)}>
                 {draft.severity ?? 'severity'}
             </span>
             <IconAction icon='close' title='Discard draft' onClick={() => manager.discardDraft(draft.id)} />
@@ -343,12 +364,12 @@ export function DraftEditor(props: DraftEditorProps): React.ReactElement {
                     }
                 }} />}
             <div className='co-review-composer-actions'>
-                {original !== undefined && <span className='co-review-link' onClick={toggleSuggestion}>{suggesting ? 'Remove suggestion' : 'Suggest a change'}</span>}
+                {original !== undefined && <span className='co-review-link' {...pressable(toggleSuggestion)}>{suggesting ? 'Remove suggestion' : 'Suggest a change'}</span>}
                 <span className='co-review-spacer' />
-                {!suggesting && manager.hasAgent && <span className={`co-review-link ${!canSubmit || busy ? 'disabled' : ''}`}
+                {!suggesting && manager.hasAgent && <button className='theia-button secondary' disabled={!canSubmit || busy}
                     title={asking ? COMMENT_TITLE : ASK_TITLE} onClick={() => submit(secondary)}>
-                    {asking ? 'Comment instead' : 'Ask agent instead'}
-                </span>}
+                    {asking ? 'Comment' : 'Ask Agent'}
+                </button>}
                 <button className='theia-button' disabled={!canSubmit || busy} title={suggesting ? undefined : asking ? ASK_TITLE : COMMENT_TITLE}
                     onClick={() => submit(suggesting ? 'comment' : primary)}>
                     {suggesting ? 'Suggest edit' : asking ? 'Ask Agent' : 'Comment'}
@@ -442,19 +463,19 @@ export function ThreadView(props: ThreadViewProps): React.ReactElement {
         {thread.proposal && <ProposalView proposal={thread.proposal} onDecide={accept => manager.decideProposal(thread, accept)} />}
         {thread.messages.map(m => <MessageView key={m.id} message={m} onOpenReference={props.onOpenReference}
             onAnswerPermission={(requestId, optionId) => manager.answerPermission(requestId, optionId)} />)}
-        {agentBusy && <span className='co-review-link' onClick={e => { e.stopPropagation(); manager.cancelAgent(thread); }}>Stop the agent</span>}
+        {agentBusy && <span className='co-review-link' {...pressable(e => { e.stopPropagation(); manager.cancelAgent(thread); })}>Stop the agent</span>}
         {!resolved && <ReplyBox onSubmit={reply => manager.reply(thread, reply)} focusSignal={props.replySignal} />}
     </>;
     if (!props.inline) {
         // A card in the Review panel: its title (the first sentence), where it is, one tag, and what to do with it.
         const where = props.underFile ? lineOf(props.label) : splitLocation(props.label);
         const rest = thread.labels?.slice(1) ?? [];
-        return <div id={`co-review-thread-${thread.id}`} role='listitem' aria-selected={!!props.selected}
+        return <div id={`co-review-thread-${thread.id}`} role='listitem' aria-current={props.selected ? 'true' : undefined}
             className={`co-review-thread co-review-card sev-${thread.severity ?? 'none'} ${proposed ? 'proposed' : ''} ${resolved ? 'resolved' : ''} ${props.selected ? 'selected' : ''} ${unread ? 'unread' : ''}`}
             onClick={props.onSelect}>
             <div className='co-review-card-top'>
-                <span className={`${codicon(expanded ? 'chevron-down' : 'chevron-right')} co-review-toggle`}
-                    onClick={e => { e.stopPropagation(); setExpanded(!expanded); }} />
+                <span className={`${codicon(expanded ? 'chevron-down' : 'chevron-right')} co-review-toggle`} aria-expanded={expanded}
+                    {...pressable(e => { e.stopPropagation(); setExpanded(!expanded); }, expanded ? 'Collapse' : 'Expand')} />
                 <span className='co-review-card-title'>
                     {thread.intent === 'question' && <span className={`${codicon('hubot')} co-review-mark`} title='Question for the agent' />}
                     {findingTitle(thread) || <em>(no message)</em>}
@@ -462,7 +483,7 @@ export function ThreadView(props: ThreadViewProps): React.ReactElement {
                 {unread && <span className='co-review-unread-dot' title={`${agentName} replied since you last read this`} />}
                 <span className='co-review-number' title={thread.severity ? `${thread.severity} severity` : 'No severity'}>#{thread.number}</span>
             </div>
-            <div className='co-review-card-where' title='Open location' onClick={e => { if (props.onOpen) { e.stopPropagation(); props.onOpen(); } }}>
+            <div className='co-review-card-where' title='Open location' {...pressable(e => { if (props.onOpen) { e.stopPropagation(); props.onOpen(); } })}>
                 <span className='name'>{where.name}</span>
                 {where.dir && <span className='dir'>{where.dir}</span>}
                 {thread.location.symbol && <span className='co-review-symbol' title={thread.location.symbol}>{thread.location.symbol}</span>}
@@ -485,12 +506,12 @@ export function ThreadView(props: ThreadViewProps): React.ReactElement {
     return <div className={`co-review-thread inline sev-${thread.severity ?? 'none'} ${resolved ? 'resolved' : ''} ${props.selected ? 'selected' : ''}`}
         onClick={props.onSelect}>
         <div className='co-review-thread-header'>
-            {!props.inline && <span className={`${codicon(expanded ? 'chevron-down' : 'chevron-right')} co-review-toggle`}
-                onClick={e => { e.stopPropagation(); setExpanded(!expanded); }} />}
+            {!props.inline && <span className={`${codicon(expanded ? 'chevron-down' : 'chevron-right')} co-review-toggle`} aria-expanded={expanded}
+                {...pressable(e => { e.stopPropagation(); setExpanded(!expanded); }, expanded ? 'Collapse' : 'Expand')} />}
             <span className='co-review-number'>#{thread.number}</span>
             {props.inline && thread.location.kind === 'document' && <span className='co-review-symbol' title={props.label}>{props.label}</span>}
             {!props.inline && <span className='co-review-location' title='Open location'
-                onClick={e => { if (props.onOpen) { e.stopPropagation(); props.onOpen(); } }}>{props.label}</span>}
+                {...pressable(e => { if (props.onOpen) { e.stopPropagation(); props.onOpen(); } })}>{props.label}</span>}
             {thread.location.symbol && <span className='co-review-symbol' title={thread.location.symbol}>{thread.location.symbol}</span>}
             {thread.intent === 'question' && <span className={`${codicon('hubot')} co-review-mark`} title='Question for the agent' />}
             {thread.severity && <span className={`co-review-badge severity-${thread.severity}`}>{thread.severity}</span>}
@@ -508,7 +529,7 @@ export function ThreadView(props: ThreadViewProps): React.ReactElement {
                 title={`${agentName} has your message and is working on an answer.`}>{agentName} is on it…</span>}
             {thread.agentState === 'waiting_for_human' && <span className='co-review-badge waiting'>needs your decision</span>}
             {resolved && <span className='co-review-badge resolved'>resolved</span>}
-            {proposed && <span className='co-review-badge proposed' title='Found by the agent, not judged yet: Keep it or Dismiss it'>to triage</span>}
+            {proposed && <span className='co-review-badge proposed' title='Found by the agent, not judged yet: Accept it or Dismiss it'>new</span>}
             <span className='co-review-spacer' />
             <StatusActions manager={manager} thread={thread} />
             <span className='co-review-actions'>
@@ -523,7 +544,7 @@ export function ThreadView(props: ThreadViewProps): React.ReactElement {
             {thread.proposal && <ProposalView proposal={thread.proposal} onDecide={accept => manager.decideProposal(thread, accept)} />}
             {thread.messages.map(m => <MessageView key={m.id} message={m} onOpenReference={props.onOpenReference}
                 onAnswerPermission={(requestId, optionId) => manager.answerPermission(requestId, optionId)} />)}
-            {agentBusy && <span className='co-review-link' onClick={e => { e.stopPropagation(); manager.cancelAgent(thread); }}>Stop the agent</span>}
+            {agentBusy && <span className='co-review-link' {...pressable(e => { e.stopPropagation(); manager.cancelAgent(thread); })}>Stop the agent</span>}
             {!resolved && <ReplyBox onSubmit={body => manager.reply(thread, body)} />}
         </>}
     </div>;

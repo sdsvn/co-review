@@ -49,7 +49,7 @@ export function Briefing({ manager, navigator, review, coverage }: BriefingProps
         <div className='co-review-tiles'>
             <div className={`co-review-tile ${proposed.length ? 'attention' : ''}`}>
                 <b>{proposed.length}</b>
-                <span>{proposed.length === 1 ? 'finding to triage' : 'findings to triage'}</span>
+                <span>{proposed.length === 1 ? 'new finding' : 'new findings'}</span>
                 {proposed.length > 0 && <span className='co-review-severity-bar' title={bySeverity.map(x => `${x.n} ${x.s === 'none' ? 'without severity' : x.s}`).join(', ')}>
                     {bySeverity.map(x => <span key={x.s} className={`sev-${SEVERITY_COLOR[x.s]}`} style={{ flex: x.n }} />)}
                 </span>}

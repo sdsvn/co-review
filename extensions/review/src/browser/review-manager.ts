@@ -81,7 +81,7 @@ export class ReviewManager {
     protected saveDraftsTimer: number | undefined;
     /** Thread ids whose inline conversation is collapsed in the editor. */
     protected readonly collapsed = new Set<string>();
-    /** Thread ids the reviewer opened (expanded) this session: a proposed finding is only shown inline once opened. */
+    /** Thread ids the reviewer opened (expanded) this session: a new finding is only shown inline once opened. */
     protected readonly opened = new Set<string>();
 
     protected readonly onDidChangeDraftsEmitter = new Emitter<void>();

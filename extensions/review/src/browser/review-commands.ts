@@ -10,7 +10,7 @@ export namespace ReviewCommands {
     export const SHOW_ARCHIVED: Command = { id: 'co-review.showArchived', category, label: 'Show Archived Reviews…' };
     export const COMMENT_SELECTION: Command = { id: 'co-review.commentSelection', category, label: 'Add Review Comment' };
     export const ASK_SELECTION: Command = { id: 'co-review.askSelection', category, label: 'Ask Agent About Selection' };
-    export const CONFIGURE_AGENT: Command = { id: 'co-review.configureAgent', category, label: 'Connect ACP Agent…' };
+    export const CONFIGURE_AGENT: Command = { id: 'co-review.configureAgent', category, label: 'Run an Agent Here (ACP)…' };
     export const AGENT_SETTINGS: Command = { id: 'co-review.agentSettings', category, label: 'Choose Agent Model…' };
     export const TOGGLE_VIEWED: Command = { id: 'co-review.toggleViewed', category, label: 'Mark File as Viewed / Not Viewed' };
     /** The same for the file or folder selected in the explorer. */
@@ -36,5 +36,5 @@ export namespace ReviewCommands {
     /** The editor's title bar: the file is viewed (click to unmark) / not viewed yet (click to mark). */
     export const VIEWED: Command = { id: 'co-review.viewed', category, label: 'Mark File as Not Viewed' };
     export const NOT_VIEWED: Command = { id: 'co-review.notViewed', category, label: 'Mark File as Viewed' };
-    export const SETUP_HARNESS: Command = { id: 'co-review.setupHarness', category, label: 'Add Co-Review to an Agent Harness (MCP)…' };
+    export const SETUP_HARNESS: Command = { id: 'co-review.setupHarness', category, label: 'Use Your Own Agent (MCP)…' };
 }

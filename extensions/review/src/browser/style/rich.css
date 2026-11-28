@@ -9,13 +9,14 @@
     --co-review-space-3: 12px;
     --co-review-space-4: 16px;
     --co-review-radius: 8px;
-    /* Fixed colours, not the theme's chart colours (Co-Review's themes give those its own palette). */
+    /* Fixed colours, not the theme's chart colours (Co-Review's themes give those its own palette).
+       Light values are dark enough for 4.5:1 as 11px text on white and on their own 10% tint. */
     --co-review-sev-high: #DC2626;
-    --co-review-sev-medium: #D97706;
-    --co-review-sev-low: #6366F1;
+    --co-review-sev-medium: #B45309;
+    --co-review-sev-low: #4F46E5;
     --co-review-sev-none: var(--theia-panel-border);
-    --co-review-ok: #059669;
-    --co-review-del: #DC2626;
+    --co-review-ok: #047857;
+    --co-review-del: #B91C1C;
 }
 body.theia-dark, body.theia-hc {
     --co-review-sev-high: #F87171;
@@ -88,11 +89,12 @@ body.theia-dark, body.theia-hc {
 .co-review-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-left: 22px; min-height: 22px; }
 .co-review-card-meta .co-review-badge.label { background: var(--theia-badge-background); color: var(--theia-badge-foreground); border-color: transparent; }
 .co-review-card-meta .co-review-actions { opacity: .55; }
-.co-review-card:hover .co-review-card-meta .co-review-actions, .co-review-card.selected .co-review-card-meta .co-review-actions { opacity: 1; }
+.co-review-card:hover .co-review-card-meta .co-review-actions, .co-review-card:focus-within .co-review-card-meta .co-review-actions,
+.co-review-card.selected .co-review-card-meta .co-review-actions { opacity: 1; }
 .co-review-triage { display: flex; gap: 4px; }
 .co-review-triage .theia-button { margin: 0; min-width: 0; padding: 1px 10px; line-height: 18px; font-size: var(--co-review-text-meta); }
-.co-review-triage .co-review-accept { background: color-mix(in srgb, var(--co-review-ok) 18%, transparent); color: var(--co-review-ok); border: 1px solid color-mix(in srgb, var(--co-review-ok) 45%, transparent); font-weight: 600; }
-.co-review-triage .co-review-accept:hover { background: color-mix(in srgb, var(--co-review-ok) 28%, transparent); }
+.co-review-triage .co-review-accept { background: color-mix(in srgb, var(--co-review-ok) 10%, transparent); color: var(--co-review-ok); border: 1px solid color-mix(in srgb, var(--co-review-ok) 45%, transparent); font-weight: 600; }
+.co-review-triage .co-review-accept:hover { border-color: var(--co-review-ok); }
 .co-review-card-body { display: flex; flex-direction: column; gap: 6px; margin-left: 22px; padding-top: 4px; border-top: 1px solid var(--theia-panel-border); }
 .co-review-group-header { font-weight: 600; font-size: var(--co-review-text-meta); color: var(--theia-descriptionForeground); text-transform: none; }
 .co-review-group-label { direction: ltr; color: var(--theia-foreground); }
@@ -137,7 +139,9 @@ body.theia-dark, body.theia-hc {
 .co-review-root { position: relative; }
 .co-review-sheet { position: absolute; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding-top: 40px; background: color-mix(in srgb, var(--theia-editor-background) 70%, transparent); }
 .co-review-sheet-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; min-width: 220px; border-radius: var(--co-review-radius); background: var(--theia-editorWidget-background); border: 1px solid var(--theia-panel-border); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
-.co-review-sheet-title { font-weight: 600; margin-bottom: 4px; }
+.co-review-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.co-review-sheet-title { font-weight: 600; }
+.co-review-sheet-card:focus { outline: none; }
 .co-review-sheet-row { display: flex; align-items: center; gap: 10px; }
 .co-review-sheet-row kbd, .co-review-briefing kbd {
     min-width: 46px; text-align: center; font: 11px var(--theia-code-font-family); padding: 1px 5px; border-radius: 4px;
@@ -225,3 +229,36 @@ body.co-review-focus #theia-left-content-panel.theia-mod-collapsed .theia-app-si
 .co-review-files-dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-review-files-file.skipped .name { text-decoration: line-through; }
 .co-review-files-skipped { cursor: pointer; color: var(--theia-descriptionForeground); }
+.co-review-jobs { display: flex; flex-direction: column; gap: 6px; align-self: stretch; list-style: none; margin: 0; padding: 0; }
+.co-review-job { padding: 8px 10px; border-radius: var(--co-review-radius); border: 1px solid var(--theia-panel-border); }
+.co-review-job:hover { border-color: var(--theia-focusBorder); }
+.co-review-job-title { color: var(--theia-foreground); font-weight: 600; }
+.co-review-job-what { line-height: 1.4; }
+.co-review-job-command { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.co-review-job-command code { color: var(--theia-textPreformat-foreground); }
+.co-review-job-harness { min-width: 72px; color: var(--theia-descriptionForeground); font-size: var(--co-review-text-meta); }
+.co-review-copy-failed { color: var(--co-review-sev-high); font-size: var(--co-review-text-meta); }
+
+/* ---- Keyboard focus: everything that can be pressed shows where the keyboard is ---- */
+.co-review [role='button']:focus-visible, .co-review [role='tab']:focus-visible, .co-review [role='radio']:focus-visible,
+.co-review a:focus-visible, .co-review button:focus-visible, .co-review input:focus-visible,
+.co-review-thread [role='button']:focus-visible, .co-review-thread a:focus-visible, .co-review-thread button:focus-visible {
+    outline: 1px solid var(--theia-focusBorder); outline-offset: 2px; border-radius: 3px;
+}
+.co-review:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.co-review .co-review-icon:focus-visible { opacity: 1; }
+
+/* ---- Less motion for those who ask for it ---- */
+@media (prefers-reduced-motion: reduce) {
+    .co-review-agent-pill.working .co-review-agent-dot { animation: none; }
+    .co-review .codicon-modifier-spin, .co-review-thread .codicon-modifier-spin { animation: none; }
+    .co-review .co-review-card { transition: none; }
+}
+
+/* The diff's lines take the keyboard as one stop; the focused line is marked like a hovered one. */
+.co-review-patch-rows:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: 2px; }
+.co-review-patch-row:focus { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.co-review-patch-row:focus .co-review-patch-plus .codicon { visibility: visible; }
+.co-review-patch [role='button']:focus-visible, .co-review-patch button:focus-visible, .co-review-patch input:focus-visible {
+    outline: 1px solid var(--theia-focusBorder); outline-offset: 2px; border-radius: 3px;
+}
