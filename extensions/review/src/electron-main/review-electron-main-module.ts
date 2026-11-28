@@ -76,6 +76,14 @@ export class ReviewElectronMainApplication extends ElectronMainApplication {
         return super.handleMainCommand(options);
     }
 
+    /** Started for an agent (`--background`): agents talk to its server, so closing the last window must not
+     *  quit it — that left every agent session failing with ECONNREFUSED. Quit it from the menu (Cmd+Q). */
+    protected override onWindowAllClosed(event: Electron.Event): void {
+        if (!this.background) {
+            super.onWindowAllClosed(event);
+        }
+    }
+
     protected override hookApplicationEvents(): void {
         super.hookApplicationEvents();
         // What a window does, in the log: a window that hangs or whose page crashes leaves a trace to go by.
