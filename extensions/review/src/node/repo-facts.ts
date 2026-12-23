@@ -185,17 +185,18 @@ function tally<T>(items: T[], key: (item: T) => string | undefined, example: (it
     return [...counts.entries()].map(([k, v]) => ({ key: k, ...v })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 }
 
-export function computeFacts(input: FactsInput): Facts {
-    const focus = input.focus?.replace(/^\.\/?/, '').replace(/\/$/, '') || undefined;
-    const files = Object.fromEntries(Object.entries(input.files).filter(([f]) => !focus || under(f, focus)));
-    const paths = Object.keys(files).sort();
-    const goModule = input.manifests['go.mod']?.match(/^module\s+(\S+)/m)?.[1];
+/**
+ * Resolves an import as written (`../model/user`, a Go package path, `crate::store`) from a file to the repository file it
+ * names (a Go package: its folder), or to the external module it is from. Shared by the facts and the guide checker, so a
+ * guide's "A imports B" is checked against the same edges the facts were computed from.
+ */
+export function importResolver(files: Record<string, unknown>, manifests: Record<string, string>): (from: string, spec: string) => { target?: string; external?: string } {
+    const goModule = manifests['go.mod']?.match(/^module\s+(\S+)/m)?.[1];
 
-    // ---- dependencies: imports resolved to files in the repository (Go: to the package's folder) ----
     const byStem = new Map<string, string>();
     const pyModules = new Map<string, string>();
     const javaClasses = new Map<string, string>();
-    for (const file of Object.keys(input.files)) {
+    for (const file of Object.keys(files)) {
         byStem.set(file.replace(/\.[^./]+$/, ''), file);
         if (file.endsWith('.py')) {
             pyModules.set(file.replace(/\.py$/, '').replace(/\/__init__$/, '').replace(/\//g, '.'), file);
@@ -204,7 +205,7 @@ export function computeFacts(input: FactsInput): Facts {
             javaClasses.set(file.replace(/\.java$/, ''), file);
         }
     }
-    const resolve = (from: string, spec: string): { target?: string; external?: string } => {
+    return (from: string, spec: string): { target?: string; external?: string } => {
         const ext = path.extname(from);
         if (SOURCE_EXTENSIONS.includes(ext)) {
             if (!spec.startsWith('.')) {
@@ -270,6 +271,14 @@ export function computeFacts(input: FactsInput): Facts {
         }
         return {};
     };
+}
+
+export function computeFacts(input: FactsInput): Facts {
+    const focus = input.focus?.replace(/^\.\/?/, '').replace(/\/$/, '') || undefined;
+    const files = Object.fromEntries(Object.entries(input.files).filter(([f]) => !focus || under(f, focus)));
+    const paths = Object.keys(files).sort();
+    // ---- dependencies: imports resolved to files in the repository (Go: to the package's folder) ----
+    const resolve = importResolver(input.files, input.manifests);
     /** file → files (or Go package folders) it imports, inside the repository. */
     const edges = new Map<string, Set<string>>();
     const externals = new Map<string, Set<string>>();

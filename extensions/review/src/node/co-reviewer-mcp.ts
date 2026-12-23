@@ -24,6 +24,8 @@ import { locateInPatch, locateInText } from '../common/code-quote';
 import { ANSWER_STYLE, ANSWER_STYLE_SHORT, COMMENT_STYLE, DESIGN_PROMPT } from './prompts.gen';
 import { LANGUAGE_BY_EXTENSION, RepoIndex } from './repo-index';
 import { FACTS_SECTIONS, RepoFacts, renderFacts } from './repo-facts';
+import { GuideChapter } from '../common/guide-model';
+import { guideUnfinished, GuideService } from './guide-service';
 import { CodeFolders } from './code-folders';
 import { AnchorTracker } from './anchor-tracker';
 import { changedLines, parsePatch, parsePatchMeta } from '../common/patch';
@@ -89,6 +91,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
     @inject(GitHubReviews) protected readonly github: GitHubReviews;
     @inject(RepoIndex) protected readonly index: RepoIndex;
     @inject(RepoFacts) protected readonly facts: RepoFacts;
+    @inject(GuideService) protected readonly guides: GuideService;
     @inject(CodeFolders) protected readonly codes: CodeFolders;
     @inject(AnchorTracker) protected readonly tracker: AnchorTracker;
 
@@ -410,6 +413,11 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             // `?review=`. A browser cannot attach to the Electron backend.
             const desktop = !!process.versions.electron;
             const url = desktop ? undefined : `${baseUrl}/?review=${review.id}#${workspace}`;
+            const unfinished = open !== false ? guideUnfinished(review) : undefined;
+            if (unfinished?.length) {
+                return fail(`The guide isn't finished: send chapter${unfinished.length === 1 ? '' : 's'} ${unfinished.map(c => `"${c}"`).join(', ')} `
+                    + `with write_guide({ reviewId: "${review.id}", chapter }) first. Nothing is shown until all four are accepted.`);
+            }
             if (open !== false) {
                 if (review.closed) {
                     review = await this.store.setClosed(review.id, undefined);
@@ -711,6 +719,40 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             }
             const facts = await this.facts.get(workspace, focus);
             return { content: [{ type: 'text', text: renderFacts(facts, section as Parameters<typeof renderFacts>[1]) }] };
+        });
+
+        server.registerTool('write_guide', {
+            description: 'Write one chapter of the repository guide (/co-review:understand) on a review prepared with open_review({ explain: true, '
+                + 'open: false }). Co-Review checks it against the facts (repo_facts) and the code and takes it only when there is no problem; '
+                + 'otherwise it lists every problem by path: fix them all and send the chapter again. Send "land" first (it pins the guide '
+                + 'to the facts\' commit), then "works", "patterns" and "change", one per call, so a problem is caught before the next '
+                + 'chapter builds on it. The review isn\'t shown until all four are accepted. Sending a chapter again replaces it. '
+                + 'Facts are named by key: entry points `entry:<kind>:<name>` (or `via:<callee>` for all registrations made with it, '
+                + '`agent:<name>` for one the facts missed), naming rules `casing:<kind>` and `rule:<folder>:<kind>-<position>:<word>`, '
+                + 'repeated shapes `siblings:<parent>` and `registration:<via>`, recipes `recipe:<adds>`. A claim tagged verified needs '
+                + 'refs that resolve (the file, its symbol, an exact quote) and, for "A imports B", an `edge` that is a real import; '
+                + 'when you can\'t give them, tag it inferred and say from what.',
+            inputSchema: {
+                reviewId: reviewArg,
+                root: rootArg,
+                chapter: GuideChapter
+            }
+        }, async ({ reviewId, root, chapter }) => {
+            const review = await resolveReview(reviewId, root ? realPath(root) : undefined);
+            if (!review) {
+                return fail('No review. Prepare one first: open_review({ title: "Repository guide", explain: true, open: false }).');
+            }
+            if (review.bundle && !review.bundle.code) {
+                return fail('A guide is written on a repository review, not on a review directory.');
+            }
+            const workspace = root ? realPath(root) : this.codeRoot(review);
+            const result = await this.guides.write(review.id, workspace, chapter);
+            const next = !result.accepted
+                ? 'Fix every problem and send the chapter again.'
+                : result.missing.length
+                    ? `Send chapter "${result.missing[0]}" next.`
+                    : `The guide is complete. Show it: open_review({ reviewId: "${review.id}" }).`;
+            return json({ ...result, next });
         });
 
         server.registerTool('get_review', {

@@ -154,3 +154,9 @@ export interface Guide {
     patterns: PatternsChapter;
     change: ChangeChapter;
 }
+
+/** The chapters accepted so far, for the commit the first one (land) pinned. */
+export interface GuideDraft {
+    commit: { sha: string; date: string };
+    chapters: Partial<Record<ChapterName, GuideChapter>>;
+}
