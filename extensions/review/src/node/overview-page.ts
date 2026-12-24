@@ -6,6 +6,7 @@ import { DocAnchor, isOverviewPage, Review, ReviewThread } from '../common/revie
 import { changedLines, isRoutineFile, parsePatch, parsePatchMeta, PatchFile, PatchMeta, PatchRow } from '../common/patch';
 import { BlastRadius, blastRadius, buildGraph, GraphNode } from './graphify';
 import { BundleService } from './bundle-service';
+import { renderGuide } from './guide-page';
 import { RepoIndex } from './repo-index';
 import { ReviewStore } from './review-store';
 
@@ -190,11 +191,17 @@ export function overviewPage(review: Review, root: string, parts: OverviewParts)
         }
     }
 
-    lines.push('', review.bundle && parts.patches.length ? '## What the change does' : '## Overview', '');
-    lines.push(...review.overview?.trim()
-        ? nest(review.overview.trim())
-        : [`_${agent ?? 'The agent'} has not written an overview${agent ? '' : ' yet'}: `
-            + 'what this does, how it works (a flow chart) and what else it affects._']);
+    // A repository guide (write_guide) is drawn by Co-Review in its fixed chapters, in place of the agent's overview.
+    const guide = !review.bundle && review.guide ? review.guide : undefined;
+    if (guide) {
+        lines.push(...renderGuide(guide));
+    } else {
+        lines.push('', review.bundle && parts.patches.length ? '## What the change does' : '## Overview', '');
+        lines.push(...review.overview?.trim()
+            ? nest(review.overview.trim())
+            : [`_${agent ?? 'The agent'} has not written an overview${agent ? '' : ' yet'}: `
+                + 'what this does, how it works (a flow chart) and what else it affects._']);
+    }
 
     for (const patch of parts.patches) {
         const added = patch.files.reduce((n, f) => n + f.added, 0);
@@ -210,9 +217,12 @@ export function overviewPage(review: Review, root: string, parts: OverviewParts)
             + 'What else the change affects appears here when it is ready._');
     }
 
-    lines.push('', `## Findings and comments (${threads.length})`);
-    if (!threads.length) {
-        lines.push('', 'None yet.');
+    // A guide explains and holds no findings (ADR 0003): its page doesn't list an empty findings section.
+    if (!guide || threads.length) {
+        lines.push('', `## Findings and comments (${threads.length})`);
+        if (!threads.length) {
+            lines.push('', 'None yet.');
+        }
     }
     for (const [area, list] of areas) {
         lines.push('', `### ${area} (${list.length})`);
@@ -238,9 +248,10 @@ export function overviewPage(review: Review, root: string, parts: OverviewParts)
         }
     }
 
-    if (parts.repository) {
+    // The guide's map is the repository section, checked against the facts; the index's own would repeat it.
+    if (!guide && parts.repository) {
         lines.push('', '## The repository', '', ...nest(parts.repository));
-    } else if (parts.building && !review.bundle) {
+    } else if (!guide && parts.building && !review.bundle) {
         lines.push('', '## The repository', '', '_Co-Review is indexing the repository. Where to start, the areas of the code and how '
             + 'they connect appear here when it is ready._');
     }

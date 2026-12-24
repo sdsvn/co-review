@@ -26,6 +26,7 @@ import { LANGUAGE_BY_EXTENSION, RepoIndex } from './repo-index';
 import { FACTS_SECTIONS, RepoFacts, renderFacts } from './repo-facts';
 import { GuideChapter } from '../common/guide-model';
 import { guideUnfinished, GuideService } from './guide-service';
+import { guideSpot } from './guide-page';
 import { CodeFolders } from './code-folders';
 import { AnchorTracker } from './anchor-tracker';
 import { changedLines, parsePatch, parsePatchMeta } from '../common/patch';
@@ -731,7 +732,8 @@ export class CoReviewerMcp implements BackendApplicationContribution {
                 + '`agent:<name>` for one the facts missed), naming rules `casing:<kind>` and `rule:<folder>:<kind>-<position>:<word>`, '
                 + 'repeated shapes `siblings:<parent>` and `registration:<via>`, recipes `recipe:<adds>`. A claim tagged verified needs '
                 + 'refs that resolve (the file, its symbol, an exact quote) and, for "A imports B", an `edge` that is a real import; '
-                + 'when you can\'t give them, tag it inferred and say from what.',
+                + 'when you can\'t give them, tag it inferred and say from what. Co-Review draws the guide on the overview page; a comment on '
+                + 'it comes with `claim` (the id of the claim it is on, and its `chapter`) or `check` (the chapter whose check the reader answered).',
             inputSchema: {
                 reviewId: reviewArg,
                 root: rootArg,
@@ -1030,7 +1032,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             submittedAt: review.verdict && new Date(review.verdict.submittedAt).toISOString(),
             round: review.verdict?.count ?? 0,
             doc: { slug: docFile ? path.basename(docFile) : '', version: review.bundle?.docVersion ?? 1, ...this.formatOf(docFile) },
-            comments: open.map(t => commentOf(t, this.root(review), {}, this.codeRoot(review))),
+            comments: open.map(t => commentOf(t, this.root(review), { ...guideSpot(review, t) }, this.codeRoot(review))),
             acceptedSuggestions: acceptedSuggestions(review),
             openCount: open.length,
             proposedCount: review.threads.filter(t => t.status === 'proposed').length,
@@ -1066,7 +1068,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
         return {
             status: 'comment',
             reviewId: review.id,
-            comments: unresolved.map(t => commentOf(t, this.root(review), { lastRole: t.messages[t.messages.length - 1]?.author.kind, needsReply: needs(t) }, this.codeRoot(review))),
+            comments: unresolved.map(t => commentOf(t, this.root(review), { lastRole: t.messages[t.messages.length - 1]?.author.kind, needsReply: needs(t), ...guideSpot(review, t) }, this.codeRoot(review))),
             openCount: unresolved.filter(t => t.status === 'open').length,
             needsReply: unresolved.filter(needs).length,
             threads: waiting.map(t => this.describe(review, t)),
@@ -1088,6 +1090,8 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             severity: thread.severity,
             labels: thread.labels,
             anchor: location.docAnchor ?? location.patchAnchor,
+            // On the repository guide: the claim it is about (send its chapter again to correct it), or a chapter's check.
+            ...guideSpot(review, thread),
             location: {
                 kind: location.kind,
                 path: location.patchAnchor?.path ?? (location.uri ? path.relative(root, FileUri.fsPath(location.uri)) : undefined),
