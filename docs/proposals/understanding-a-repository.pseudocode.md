@@ -2,11 +2,12 @@
 
 ## Context
 
-This is the method behind `/co-review:audit`, written so it can be reimplemented in any language (a Rust port
-is planned) without reading the prompt. The prompt (`prompts/audit.md`) is today's implementation: one agent
+This is the method behind `/co-review:understand`, written so it can be reimplemented in any language (a Rust port
+is planned) without reading the prompt. The prompt (`prompts/understand.md`) is today's implementation: one agent
 follows these steps, starting from the ⚙ facts Co-Review computes itself (`repo_facts`, in
 `extensions/review/src/node/repo-facts.ts`: the evidence, the folder roles and map depth, load-bearing code, naming,
-repeated shapes and history below). Why the method looks like this: [the proposal](understanding-a-repository.md) and
+repeated shapes and history below), and fills the guide's fixed shape one chapter at a time (`write_guide`):
+Co-Review checks each chapter (⚙, `guide-check.ts`) and draws the guide (⚙, `guide-page.ts`). Why the method looks like this: [the proposal](understanding-a-repository.md) and
 [ADR 0001](../adr/0001-understanding-first-repository-review.md).
 
 **The target.** A person understands a repository when, without help, they can do nine things (U1–U9): say its
@@ -41,6 +42,30 @@ structure. `?` an open decision. `⚠` a deliberate deviation.
 | Guide | the four chapters, the commit they were written for, and every claim in them |
 
 ⚠ The table is a separate section, which a change design wouldn't have; a port needs the shapes named once.
+
+**Where the pieces sit in the guide.** The schema is `extensions/review/src/common/guide-model.ts`; every section
+is required unless marked optional, and every sentence in it is a claim.
+
+| Chapter | Section | Piece |
+|---|---|---|
+| `land` | `commit`, `purpose`, `boundary` | the pinned commit; claims |
+| | `context`, `containers` (optional) | a C4 diagram and claims |
+| | `commands` | a task, its command, and the file it comes from |
+| | `map`, `ignore` | a folder note per mapped folder (with `roleNote` when the role was corrected or doubted) |
+| `works` | `glossary`, `cast` | terms; confusable names side by side |
+| | `entities` | entities: lifecycle diagram, a real sample, claims |
+| | `flows`, `notTraced` | flows, each naming the entry points it traces; entry points left out, with why |
+| `patterns` | `patterns`, `naming` | patterns and naming rules, each naming the facts it `covers` |
+| | `decisions` | decisions with why; one paragraph when the history is thin |
+| | `dismissed` | facts not explained, with why |
+| `change` | `whereToLook`, `recipes`, `houseRules` | lookups; recipes (one paragraph when thin); house rules |
+| | `ripple` | load-bearing code, coupling, trust boundaries |
+| | `dismissed` | facts not explained, with why |
+| every chapter | `check` | the check: question, and the answer key, stored and never drawn |
+
+A fact is named by a key: `entry:<kind>:<name>` (or `via:<callee>` for all registrations made with it, `agent:<name>`
+for one the agent found), `casing:<kind>`, `rule:<folder>:<kind>-<position>:<word>`, `siblings:<parent>`,
+`registration:<via>`, `recipe:<adds>`.
 
 ## Design
 
@@ -120,13 +145,20 @@ structure. `?` an open decision. `⚠` a deliberate deviation.
 - **Make it true** — a guide that is confidently wrong is worse than none
   - every claim carries its evidence and a tag; a structural claim (depends on, calls, is used by) must match a graph
     edge or is downgraded to inferred
-  - ⚙ resolve every code reference: the file exists, the symbol is there; a stale line is re-found by symbol
+    - ⚠ the edge is an import (`edge: { from, to }`): the facts have imports, not calls, so "A calls B" is inferred
+      unless an import backs it
+  - ⚙ resolve every code reference: the file exists, the symbol is there, a quote is found (whole lines); a verified
+    claim that doesn't resolve is refused with the chapter, and the agent fixes it or tags it inferred
+  - ⚙ every fact is accounted for: each entry point traced or listed as not traced, each mapped folder noted, each
+    naming rule, repeated shape and recipe explained or dismissed; a chapter that leaves one out is refused
   - 🧠 a separate verifier, reading only the code, re-checks a sample of verified claims (all of chapter 3's
     decisions); a failure is fixed or downgraded, never left
   - describe mechanisms, not plausible summaries — "fills the marked regions in these files", not "copies them"; the
     pilot's one misleading claim was a paraphrase
 - **Present it as four chapters**
-  - lay of the land → how it works → patterns, naming, and why → where it hurts — top-down first, then the detail
+  - lay of the land → how it works → patterns, naming, and why → making a change — top-down first, then the detail
+    (⚠ "where it hurts" moved to `/co-review:audit`: the guide explains, it doesn't judge; ADR 0003)
+  - ⚙ Co-Review draws the chapters in a fixed order and layout; the agent writes only their content
   - every heading says what the reader learns by reading it; every claim links to its code, the symbol as the text
   - each chapter ends with one check: a prediction ("where would you add a new command, and what else would you
     touch?"); its answer key stays with the agent, not on the page
@@ -142,7 +174,7 @@ structure. `?` an open decision. `⚠` a deliberate deviation.
   - ⚙ mark every claim whose evidence changed as stale; collect the chapters and flows they belong to
   - open with "since you last read this": the commits, the areas that changed, the terms and flows affected
   - rebuild only the stale parts; re-pin the commit
-  - `?` keep every past guide, or only the latest? (Q1)
+  - every accepted guide is kept, one per commit; the latest is drawn (Q1, decided)
 
 ## Diagrams
 

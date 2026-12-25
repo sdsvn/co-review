@@ -94,7 +94,9 @@ a few minutes, and it says so first.
    how parts connect.
 3. Covers everything the facts list: every entry point gets a flow (or is named as not traced), every mapped folder a
    row in the map, every naming rule and repeated shape an explanation.
-4. Writes the overview page as a guide in four chapters:
+4. Writes the guide in four chapters, one at a time. Co-Review checks each against the facts and the code before
+   taking it (every fact covered, every sentence the agent says it verified found in the code) and sends it back
+   with the problems until it fits:
    - **Lay of the land:** what it does and doesn't, a C4 context diagram and, when there is more than one running
      part, a C4 container diagram, how to build, run, test and deploy it, and the map: every folder's job and
      role, and what you can ignore.
@@ -106,7 +108,7 @@ a few minutes, and it says so first.
    - **Making a change:** where to look for common tasks; recipes for "add a new X"; the house rules and how each
      is enforced; what a change ripples into (the code most depends on, what changes together, the trust
      boundaries).
-5. Shows it and tells you the chapters.
+5. Shows it, drawn by Co-Review, and tells you the chapters.
 
 Every claim links to the code it is about; what the agent couldn't verify is marked _inferred_ or _unknown_, and an
 unknown "why" is asked, not invented. The guide's first line names the commit it was written for.
@@ -114,8 +116,8 @@ unknown "why" is asked, not invented. The guide's first line names the commit it
 **You:** the guide opens on the [overview page](#the-overview-page). Read it top to bottom, or start at any chapter.
 Each chapter ends with a **Check**, a prediction such as "where would you add a new command?": select it and comment
 your answer, and the agent tells you how it matches the code. Ask anything in a comment on the page or on any line,
-symbol, file or folder; when something in the guide is wrong, say so and the agent checks the code and fixes the
-guide. **Viewed** (`Cmd+Alt+V`) marks a file as read, and **Coverage** shows how much of each area you've read.
+symbol, file or folder; when something in the guide is wrong, comment on that sentence: the agent gets the claim it is,
+checks the code and fixes it. **Viewed** (`Cmd+Alt+V`) marks a file as read, and **Coverage** shows how much of each area you've read.
 There is nothing to submit: press **Done** when you've read enough.
 
 ## Reviewing the whole repository

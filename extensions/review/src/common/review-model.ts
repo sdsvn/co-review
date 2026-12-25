@@ -1,3 +1,4 @@
+import type { Guide, GuideDraft } from './guide-model';
 import type { TrackedRange } from './anchor-tracking';
 /** Zero-based position, same convention as LSP. */
 export interface Position {
@@ -331,6 +332,13 @@ export interface Review {
     bundle?: ReviewBundle;
     /** The agent's overview of the change or repository (Markdown), shown on the review's overview page. */
     overview?: string;
+    /**
+     * The repository guide (/co-review:understand), every chapter checked against the facts (see write_guide). Drawn
+     * on the overview page in place of `overview` once all four chapters are in.
+     */
+    guide?: Guide;
+    /** The chapters of a guide being written, accepted one at a time and not shown until all four are. */
+    guideDraft?: GuideDraft;
     /** The reviewer's latest submission (Submit review). */
     verdict?: ReviewVerdict;
     /**

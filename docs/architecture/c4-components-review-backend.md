@@ -14,7 +14,7 @@ C4Component
   Container_Boundary(backend, "Co-Review backend") {
     Component(reviewService, "ReviewServiceImpl", "Theia JSON-RPC service", "One per window: every review operation the window needs")
     Component(reviewStore, "ReviewStore", "Serialized writer", "Persists reviews, broadcasts every change")
-    Component(mcp, "CoReviewerMcp", "MCP server, Streamable HTTP", "The /mcp endpoint: open_review, add_findings, await_reviewer, reply, repo_map, repo_facts, ask_reviewer")
+    Component(mcp, "CoReviewerMcp", "MCP server, Streamable HTTP", "The /mcp endpoint: open_review, add_findings, await_reviewer, reply, repo_map, repo_facts, write_guide, ask_reviewer")
     Component(mobile, "MobileReview", "HTTP handler", "The /m/ page and its REST API, over the review store")
     Component(acp, "AcpAgentService", "ACP client", "Launches an agent, one session per thread, streams its answer")
     Component(anchors, "AnchorTracker", "diff-match-patch, CodeMirror", "Follows a comment's code across edits; reads snapshots from the store")
@@ -67,4 +67,4 @@ C4Component
 
 - **Three doors into the backend.** The workbench comes in through `ReviewServiceImpl` (one instance per window), agents through `CoReviewerMcp`, and the phone through `MobileReview`. All three end at `ReviewStore`; the phone's arrow is left off the diagram only because it would cross `CoReviewerMcp`.
 - **`ReviewStore` is the hub.** Every mutation is serialized per review and broadcast, so a comment typed in the window, a finding added by an agent and an answer given on the phone all reach the same threads. `HumanDecisions` sits beside it: a permission request from an ACP agent and `ask_reviewer` from an MCP agent (through `CoReviewerMcp`, not drawn) both wait there until the reviewer answers in the thread. `AnchorTracker` runs whenever a review is read, from the window or from an agent, so comments are placed on the code as it is now.
-- **The map and the facts are model-free.** `RepoIndex` and `RepoFacts` work from Tree-sitter, the manifests and git, so an audit starts from the same evidence whichever agent writes the guide.
+- **The map and the facts are model-free.** `RepoIndex` and `RepoFacts` work from Tree-sitter, the manifests and git, so an audit starts from the same evidence whichever agent writes the guide. The guide is held to them: `GuideService` (behind `write_guide`, not drawn) checks each chapter against the facts and the map before the store takes it, and `OverviewPages` draws it.

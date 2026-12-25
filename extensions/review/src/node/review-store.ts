@@ -421,6 +421,15 @@ export class ReviewStore {
         });
     }
 
+    /** The guide's draft and the finished guide, set together so the review never has both from different commits. */
+    setGuide(reviewId: string, guide: Review['guide'], guideDraft: Review['guideDraft']): Promise<Review> {
+        return this.mutate(reviewId, review => {
+            review.guide = guide;
+            review.guideDraft = guideDraft;
+            return review;
+        });
+    }
+
     setPurpose(reviewId: string, purpose: Review['purpose']): Promise<Review> {
         return this.mutate(reviewId, review => {
             review.purpose = purpose;

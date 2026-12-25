@@ -24,6 +24,9 @@ import { locateInPatch, locateInText } from '../common/code-quote';
 import { ANSWER_STYLE, ANSWER_STYLE_SHORT, COMMENT_STYLE, DESIGN_PROMPT } from './prompts.gen';
 import { LANGUAGE_BY_EXTENSION, RepoIndex } from './repo-index';
 import { FACTS_SECTIONS, RepoFacts, renderFacts } from './repo-facts';
+import { GuideChapter } from '../common/guide-model';
+import { guideUnfinished, GuideService } from './guide-service';
+import { guideSpot } from './guide-page';
 import { CodeFolders } from './code-folders';
 import { AnchorTracker } from './anchor-tracker';
 import { changedLines, parsePatch, parsePatchMeta } from '../common/patch';
@@ -89,6 +92,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
     @inject(GitHubReviews) protected readonly github: GitHubReviews;
     @inject(RepoIndex) protected readonly index: RepoIndex;
     @inject(RepoFacts) protected readonly facts: RepoFacts;
+    @inject(GuideService) protected readonly guides: GuideService;
     @inject(CodeFolders) protected readonly codes: CodeFolders;
     @inject(AnchorTracker) protected readonly tracker: AnchorTracker;
 
@@ -249,9 +253,9 @@ export class CoReviewerMcp implements BackendApplicationContribution {
                 + 'done: act on nothing); await_reviewer is the only call to wait on. To explain something to the reviewer, open it with '
                 + 'explain: true: they never submit, they close it when done. Use add_findings for issues you find, '
                 + 'ask_reviewer when you need a decision, and repo_map to find where things live before searching. '
-                + 'To help the reviewer understand the whole repository (/co-review:understand): start from repo_facts and make the '
-                + 'overview a guide in four chapters (the lay of the land with C4 diagrams, how it works, patterns and naming, making a '
-                + 'change), opened with explain: true, with no findings. To review the whole repository for problems (/co-review:audit): '
+                + 'To help the reviewer understand the whole repository (/co-review:understand): prepare it with explain: true, start '
+                + 'from repo_facts, and write the guide with write_guide, one checked chapter at a time (the lay of the land with C4 '
+                + 'diagrams, how it works, patterns and naming, making a change), with no findings; Co-Review draws it. To review the whole repository for problems (/co-review:audit): '
                 + 'a short overview, then add_findings with the area as the first label and status "proposed" (at most three per area). '
                 + 'get_review returns `coverage`, the files the reviewer has viewed per area. A knowledge bundle (e.g. OKF) opens with '
                 + 'open_review({ dir }); '
@@ -410,6 +414,11 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             // `?review=`. A browser cannot attach to the Electron backend.
             const desktop = !!process.versions.electron;
             const url = desktop ? undefined : `${baseUrl}/?review=${review.id}#${workspace}`;
+            const unfinished = open !== false ? guideUnfinished(review) : undefined;
+            if (unfinished?.length) {
+                return fail(`The guide isn't finished: send chapter${unfinished.length === 1 ? '' : 's'} ${unfinished.map(c => `"${c}"`).join(', ')} `
+                    + `with write_guide({ reviewId: "${review.id}", chapter }) first. Nothing is shown until all four are accepted.`);
+            }
             if (open !== false) {
                 if (review.closed) {
                     review = await this.store.setClosed(review.id, undefined);
@@ -713,6 +722,41 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             return { content: [{ type: 'text', text: renderFacts(facts, section as Parameters<typeof renderFacts>[1]) }] };
         });
 
+        server.registerTool('write_guide', {
+            description: 'Write one chapter of the repository guide (/co-review:understand) on a review prepared with open_review({ explain: true, '
+                + 'open: false }). Co-Review checks it against the facts (repo_facts) and the code and takes it only when there is no problem; '
+                + 'otherwise it lists every problem by path: fix them all and send the chapter again. Send "land" first (it pins the guide '
+                + 'to the facts\' commit), then "works", "patterns" and "change", one per call, so a problem is caught before the next '
+                + 'chapter builds on it. The review isn\'t shown until all four are accepted. Sending a chapter again replaces it. '
+                + 'Facts are named by key: entry points `entry:<kind>:<name>` (or `via:<callee>` for all registrations made with it, '
+                + '`agent:<name>` for one the facts missed), naming rules `casing:<kind>` and `rule:<folder>:<kind>-<position>:<word>`, '
+                + 'repeated shapes `siblings:<parent>` and `registration:<via>`, recipes `recipe:<adds>`. A claim tagged verified needs '
+                + 'refs that resolve (the file, its symbol, an exact quote) and, for "A imports B", an `edge` that is a real import; '
+                + 'when you can\'t give them, tag it inferred and say from what. Co-Review draws the guide on the overview page; a comment on '
+                + 'it comes with `claim` (the id of the claim it is on, and its `chapter`) or `check` (the chapter whose check the reader answered).',
+            inputSchema: {
+                reviewId: reviewArg,
+                root: rootArg,
+                chapter: GuideChapter
+            }
+        }, async ({ reviewId, root, chapter }) => {
+            const review = await resolveReview(reviewId, root ? realPath(root) : undefined);
+            if (!review) {
+                return fail('No review. Prepare one first: open_review({ title: "Repository guide", explain: true, open: false }).');
+            }
+            if (review.bundle && !review.bundle.code) {
+                return fail('A guide is written on a repository review, not on a review directory.');
+            }
+            const workspace = root ? realPath(root) : this.codeRoot(review);
+            const result = await this.guides.write(review.id, workspace, chapter);
+            const next = !result.accepted
+                ? 'Fix every problem and send the chapter again.'
+                : result.missing.length
+                    ? `Send chapter "${result.missing[0]}" next.`
+                    : `The guide is complete. Show it: open_review({ reviewId: "${review.id}" }).`;
+            return json({ ...result, next });
+        });
+
         server.registerTool('get_review', {
             description: 'Non-blocking snapshot: the latest verdict, open comments (the submitted batch), all threads with location and messages, '
                 + 'and `coverage` (repository reviews): source files the reviewer is done with, overall and per area (`viewed` counts those viewed '
@@ -988,7 +1032,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             submittedAt: review.verdict && new Date(review.verdict.submittedAt).toISOString(),
             round: review.verdict?.count ?? 0,
             doc: { slug: docFile ? path.basename(docFile) : '', version: review.bundle?.docVersion ?? 1, ...this.formatOf(docFile) },
-            comments: open.map(t => commentOf(t, this.root(review), {}, this.codeRoot(review))),
+            comments: open.map(t => commentOf(t, this.root(review), { ...guideSpot(review, t) }, this.codeRoot(review))),
             acceptedSuggestions: acceptedSuggestions(review),
             openCount: open.length,
             proposedCount: review.threads.filter(t => t.status === 'proposed').length,
@@ -1024,7 +1068,7 @@ export class CoReviewerMcp implements BackendApplicationContribution {
         return {
             status: 'comment',
             reviewId: review.id,
-            comments: unresolved.map(t => commentOf(t, this.root(review), { lastRole: t.messages[t.messages.length - 1]?.author.kind, needsReply: needs(t) }, this.codeRoot(review))),
+            comments: unresolved.map(t => commentOf(t, this.root(review), { lastRole: t.messages[t.messages.length - 1]?.author.kind, needsReply: needs(t), ...guideSpot(review, t) }, this.codeRoot(review))),
             openCount: unresolved.filter(t => t.status === 'open').length,
             needsReply: unresolved.filter(needs).length,
             threads: waiting.map(t => this.describe(review, t)),
@@ -1046,6 +1090,8 @@ export class CoReviewerMcp implements BackendApplicationContribution {
             severity: thread.severity,
             labels: thread.labels,
             anchor: location.docAnchor ?? location.patchAnchor,
+            // On the repository guide: the claim it is about (send its chapter again to correct it), or a chapter's check.
+            ...guideSpot(review, thread),
             location: {
                 kind: location.kind,
                 path: location.patchAnchor?.path ?? (location.uri ? path.relative(root, FileUri.fsPath(location.uri)) : undefined),
