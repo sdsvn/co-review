@@ -3,7 +3,11 @@ co-review: design
 ---
 # Make the repository guide a fixed structure that Co-Review fills, checks and draws
 
-Status: approved 2026-10-30. Step 1, the facts (`repo_facts`), is implemented; steps 2–4 are not. Background: [the
+Status: approved 2026-10-30. Steps 1, the facts (`repo_facts`), and 2, the checked guide (`write_guide`), are
+implemented; steps 3 (the verifier) and 4 (the evaluation script) are not. Step 2 departs from this design in two
+ways: the chapters are ADR 0003's (the fourth is "making a change", not "where it hurts", and the guide holds no
+findings), and the guide is sent with its own tool, `write_guide({ reviewId, chapter })`, rather than as a `guide`
+argument of `open_review`, whose schema every workflow reads. Background: [the
 proposal](understanding-a-repository.md), [ADR 0001](../adr/0001-understanding-first-repository-review.md) and
 [the method as pseudocode](understanding-a-repository.pseudocode.md).
 

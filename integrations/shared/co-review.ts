@@ -371,6 +371,24 @@ export function registerCoReview<C extends Context>(pi: any, harness: Harness<C>
 	});
 
 	pi.registerTool({
+		name: "co_review_guide",
+		label: "Co-Review: write a guide chapter",
+		description: "Write one chapter of the repository guide (/co-review-understand) on a review prepared with co_review_start({ explain: true, open: false }). Co-Review checks it against the facts (co_review_facts) and the code, and takes it only when there is no problem; otherwise it lists every problem by path: fix them all and send the chapter again. Send \"land\" first (it pins the guide to the facts' commit), then \"works\", \"patterns\" and \"change\". The review isn't shown until all four are in; sending a chapter again replaces it.",
+		parameters: Type.Object({
+			reviewId: Type.Optional(Type.String({ description: "The review (defaults to the one opened with co_review_start)" })),
+			chapter: Type.Object({
+				chapter: Type.Union(["land", "works", "patterns", "change"].map(c => Type.Literal(c)), { description: "Which chapter this is" })
+			}, {
+				additionalProperties: true,
+				description: "The chapter: its sections as the understand command describes them. Every sentence about the code is a claim { id, text, tag: verified | inferred | unknown, from?, refs?: [{ path, symbol?, quote?, line? }], edge?: { from, to } }; each chapter ends with check { question, answer }. Co-Review names any field that is missing or wrong."
+			})
+		}),
+		async execute(_id: string, params: Record<string, unknown>) {
+			return text(JSON.stringify(await connection.call("write_guide", params)));
+		}
+	});
+
+	pi.registerTool({
 		name: "co_review_add_findings",
 		label: "Co-Review: add findings",
 		description: "Add review findings as threads. On repository code: path (lines are 1-based; without a line, on the file or folder). On a patch page or a Markdown page of a review directory: target (\"patch:<slug>\", \"doc\", \"doc:<path>\") and anchor (e.g. { type: \"code-line\", path, line, side: \"new\" } on a patch); those arrive proposed. labels group them in the panel (e.g. the area); status \"proposed\" lets the reviewer accept or dismiss each.",
